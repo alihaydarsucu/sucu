@@ -2,14 +2,21 @@
 pkgname=sucu
 pkgver=0.3.0
 pkgrel=1
-pkgdesc="A command-line assistant for Arch Linux beginners"
+pkgdesc="A command-line assistant for Linux beginners (Arch, Debian/Ubuntu, Fedora, openSUSE)"
 arch=('any')
 url="https://github.com/alihaydarsucu/sucu"
 license=('MIT')
 depends=(
-  'bash' 'nload' 'neofetch' 'btop' 'iotop-c' 'util-linux'
-  'procps-ng' 'systemd' 'iproute2' 'iputils' 'shadow'
-  'pacman' 'coreutils' 'gawk' 'sed' 'grep'
+  'bash' 'sudo' 'util-linux' 'procps-ng' 'systemd' 'iproute2'
+  'iputils' 'shadow' 'pacman' 'coreutils' 'gawk' 'sed' 'grep'
+)
+optdepends=(
+  'neofetch: nicer system overview display'
+  'btop: live process/CPU monitoring'
+  'iotop-c: disk I/O monitoring'
+  'nload: network traffic monitoring'
+  'yay: AUR helper support'
+  'paru: AUR helper support'
 )
 
 source=("sucu" "LICENSE")
