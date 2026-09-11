@@ -78,6 +78,9 @@ load_language() {
                 [CLEAN_ORPHANS]="Dağıtılmış paketler temizlendi"
                 [ALL_CLEANED]="Tüm temizlik işlemleri tamamlandı"
                 [TEMPERATURE]="Sıcaklık"
+                [BACKUP_LABEL]="Yedekleme"
+                [RESTORE_LABEL]="Geri yükleme"
+                [UPDATE_CHECK_LABEL]="Güncelleme kontrolü"
             )
             ;;
         "en"|*)
@@ -109,6 +112,9 @@ load_language() {
                 [CLEAN_ORPHANS]="Orphaned packages cleaned"
                 [ALL_CLEANED]="All cleaning operations completed"
                 [TEMPERATURE]="Temperature"
+                [BACKUP_LABEL]="Backup"
+                [RESTORE_LABEL]="Restore"
+                [UPDATE_CHECK_LABEL]="Update check"
             )
             ;;
     esac
@@ -913,6 +919,52 @@ cmd_system_doctor() {
         print_success "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Sistem güncel"; else echo "System up to date"; fi)"
     fi
     
+    # Yük ortalaması kontrolü
+    local load load1
+    load=$(cat /proc/loadavg)
+    load1=${load%% *}
+    local cores
+    cores=$(nproc)
+    if awk -v l="$load1" -v c="$cores" 'BEGIN {exit !(l > c)}'; then
+        print_warning "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Yük ortalaması yüksek: $load1 ($cores çekirdek)"; else echo "High load average: $load1 ($cores cores)"; fi)"
+        ((issues++))
+    else
+        print_success "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Yük ortalaması: $load1"; else echo "Load average: $load1"; fi)"
+    fi
+    
+    # Swap kullanımı kontrolü
+    local swap_total swap_used
+    read -r _ swap_total swap_used _ < <(free -k | awk '/Swap/')
+    if (( swap_total > 0 )) && (( swap_used > swap_total / 2 )); then
+        print_warning "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Swap kullanımı yüksek: %$(( swap_used * 100 / swap_total ))"; else echo "High swap usage: %$(( swap_used * 100 / swap_total ))"; fi)"
+        ((issues++))
+    elif (( swap_total > 0 )); then
+        print_success "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Swap kullanımı: $(( swap_used * 100 / swap_total ))%"; else echo "Swap usage: $(( swap_used * 100 / swap_total ))%"; fi)"
+    fi
+    
+    # Disk inode kullanımı kontrolü
+    local inode_usage
+    inode_usage=$(df -i / | awk 'NR==2 {print $5}' | sed 's/%//')
+    if [[ $inode_usage =~ ^[0-9]+$ ]] && (( inode_usage > 90 )); then
+        print_warning "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Disk inode kullanımı yüksek: %$inode_usage"; else echo "High disk inode usage: %$inode_usage"; fi)"
+        ((issues++))
+    elif [[ $inode_usage =~ ^[0-9]+$ ]]; then
+        print_success "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Disk inode kullanımı: %$inode_usage"; else echo "Disk inode usage: %$inode_usage"; fi)"
+    fi
+    
+    # Son açılış süresi kontrolü
+    local boot_time now_time
+    boot_time=$(stat -c %Y /proc/stat 2>/dev/null || echo 0)
+    now_time=$(date +%s)
+    if [[ $boot_time =~ ^[0-9]+$ ]] && (( boot_time > 0 )); then
+        local days=$(( (now_time - boot_time) / 86400 ))
+        if (( days > 30 )); then
+            print_warning "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Sistem $days gündür açık — yeniden başlatma önerilir"; else echo "System up for $days days — a reboot is recommended"; fi)"
+        else
+            print_success "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Son açılış $days gün önce"; else echo "Last boot $days days ago"; fi)"
+        fi
+    fi
+    
     # Genel değerlendirme
     echo
     if [[ $issues -eq 0 ]]; then
@@ -1289,6 +1341,94 @@ cmd_security_check() {
     log_action "Security check performed"
 }
 
+# Yedekleme komutu: paket listesi + yapılandırma arşivlenir
+cmd_backup() {
+    local target="${1:-$HOME/sucu-backup-$(date +%Y%m%d-%H%M%S)}"
+    mkdir -p "$target"
+    
+    local pfile="$target/package-list.txt"
+    case "$PKG_MGR" in
+        pacman) pacman -Q > "$pfile" 2>/dev/null
+                ;;
+        apt)    dpkg --get-selections 2>/dev/null | awk '$2 == "install" {print $1}' > "$pfile"
+                ;;
+        *)      if command -v rpm >/dev/null 2>&1; then
+                    rpm -qa --qf '%{NAME}\n' > "$pfile" 2>/dev/null
+                else
+                    print_error "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Paket yöneticisi tespit edilemedi!"; else echo "Could not detect package manager!"; fi)"
+                    return 1
+                fi
+                ;;
+    esac
+    
+    if [[ -s "$pfile" ]]; then
+        cp "$SUCU_CONFIG_FILE" "$target/sucu-config"
+        cp "$SUCU_LOG_FILE" "$target/sucu.log" 2>/dev/null
+        print_success "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Yedekleme tamamlandı: $target (${PKG_MGR} paket listesi + yapılandırma)"; else echo "Backup created: $target (${PKG_MGR} package list + config)"; fi)"
+    else
+        rmdir "$target" 2>/dev/null
+        print_error "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Paket listesi oluşturulamadı, yedekleme iptal edildi."; else echo "Could not create package list, backup aborted."; fi)"
+        return 1
+    fi
+    log_action "Backup created: $target"
+}
+
+# Geri yükleme komutu: paket listesinden paketleri kurar
+cmd_restore() {
+    local target="${1:-}"
+    if [[ -z "$target" || ! -f "$target/package-list.txt" ]]; then
+        print_error "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Kullanım: sucu restore <yedek-klasör> (package-list.txt içermeli)"; else echo "Usage: sucu restore <backup-dir> (must contain package-list.txt)"; fi)"
+        return 1
+    fi
+    print_warning "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Bu işlem yedek listesindeki paketleri kuracak (sudo gerekli)."; else echo "This will install packages from the backup list (sudo required)."; fi)"
+    if [[ "$SUCU_LANG" == "tr" ]]; then read -r -p "Devam edilsin mi? (e/H): " confirm; else read -r -p "Continue? (y/N): " confirm; fi
+    [[ "$confirm" =~ ^(e|E|y|Y)$ ]] || { if [[ "$SUCU_LANG" == "tr" ]]; then echo "İptal edildi."; else echo "Aborted."; fi; return 0; }
+    
+    local pkgs=()
+    while IFS= read -r p; do [[ -n "$p" ]] && pkgs+=("$p"); done < "$target/package-list.txt"
+    case "$PKG_MGR" in
+        pacman) run_privileged pacman -S --needed --noconfirm "${pkgs[@]}" ;;
+        apt)    run_privileged apt-get install -y "${pkgs[@]}" ;;
+        dnf)    run_privileged dnf install -y "${pkgs[@]}" ;;
+        zypper) run_privileged zypper install -y "${pkgs[@]}" ;;
+    esac
+    log_action "Restore from $target"
+}
+
+# Güncelleme kontrolü (7 günde bir GitHub'dan son sürüm sorgular)
+check_update() {
+    [[ "$SUCU_AUTO_UPDATE_CHECK" != "true" ]] && return 0
+    local cache="$SUCU_CONFIG_DIR/update_check"
+    local last_check=0 now
+    now=$(date +%s)
+    [[ -f "$cache" ]] && last_check=$(<"$cache")
+    (( now - last_check < 604800 )) && return 0
+    
+    local latest iv lv
+    if command -v curl >/dev/null 2>&1; then
+        echo "$now" > "$cache"
+        latest=$(curl -fsSL --max-time 3 "https://api.github.com/repos/alihaydarsucu/sucu/releases/latest" 2>/dev/null | grep '"tag_name"' | head -1 | sed 's/.*"v\?\([0-9.]*\)".*/\1/')
+    elif command -v wget >/dev/null 2>&1; then
+        echo "$now" > "$cache"
+        latest=$(wget -qO- --timeout=3 "https://api.github.com/repos/alihaydarsucu/sucu/releases/latest" 2>/dev/null | grep '"tag_name"' | head -1 | sed 's/.*"v\?\([0-9.]*\)".*/\1/')
+    fi
+    [[ -z "$latest" ]] && return 0
+    
+    iv=$((10#${SUCU_VERSION//./}))
+    lv=$((10#${latest//./}))
+    if (( lv > iv )); then
+        print_info "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Yeni sürüm mevcut: v$latest (şu an: v$SUCU_VERSION) — 'sucu update' ile güncelleyin"; else echo "New version available: v$latest (current: v$SUCU_VERSION) — run 'sucu update' to get it"; fi)"
+    fi
+}
+
+# Güncelleme kontrolünü zorla çalıştır
+cmd_update_check() {
+    rm -f "$SUCU_CONFIG_DIR/update_check"
+    check_update
+    print_success "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Güncelleme kontrolü tamamlandı."; else echo "Update check complete."; fi)"
+    log_action "Manual update check"
+}
+
 # Yardım fonksiyonu
 cmd_help() {
     show_banner
@@ -1311,6 +1451,9 @@ cmd_help() {
         echo -e "  ${COLORS[GREEN]}paket-yonetimi${COLORS[RESET]}   - ${LANG_STRINGS[PACKAGE_MGMT]}"
         echo -e "  ${COLORS[GREEN]}ogretici${COLORS[RESET]}         - ${LANG_STRINGS[TUTORIAL]}"
         echo -e "  ${COLORS[GREEN]}guvenlik-kontrol${COLORS[RESET]} - ${LANG_STRINGS[SECURITY]}"
+        echo -e "  ${COLORS[GREEN]}yedekle${COLORS[RESET]}           - ${LANG_STRINGS[BACKUP_LABEL]}"
+        echo -e "  ${COLORS[GREEN]}geri-yukle${COLORS[RESET]}        - ${LANG_STRINGS[RESTORE_LABEL]}"
+        echo -e "  ${COLORS[GREEN]}guncelleme-kontrol${COLORS[RESET]} - ${LANG_STRINGS[UPDATE_CHECK_LABEL]}"
     else
         echo -e "  ${COLORS[GREEN]}system-info${COLORS[RESET]}    - ${LANG_STRINGS[SYSTEM_INFO]}"
         echo -e "  ${COLORS[GREEN]}monitor${COLORS[RESET]}        - ${LANG_STRINGS[SYSTEM_MONITOR]}"
@@ -1324,6 +1467,9 @@ cmd_help() {
         echo -e "  ${COLORS[GREEN]}pkg${COLORS[RESET]}          - ${LANG_STRINGS[PACKAGE_MGMT]}"
         echo -e "  ${COLORS[GREEN]}tutorial${COLORS[RESET]}      - ${LANG_STRINGS[TUTORIAL]}"
         echo -e "  ${COLORS[GREEN]}security${COLORS[RESET]}      - ${LANG_STRINGS[SECURITY]}"
+        echo -e "  ${COLORS[GREEN]}backup${COLORS[RESET]}        - ${LANG_STRINGS[BACKUP_LABEL]}"
+        echo -e "  ${COLORS[GREEN]}restore${COLORS[RESET]}       - ${LANG_STRINGS[RESTORE_LABEL]}"
+        echo -e "  ${COLORS[GREEN]}update-check${COLORS[RESET]}  - ${LANG_STRINGS[UPDATE_CHECK_LABEL]}"
     fi
     
     echo -e "\n${COLORS[BOLD]}${LANG_STRINGS[EXAMPLES]}:${COLORS[RESET]}"
@@ -1451,7 +1597,17 @@ main() {
         "security"|"guvenlik-kontrol")
             cmd_security_check
             ;;
+        "backup"|"yedekle")
+            cmd_backup "$1"
+            ;;
+        "restore"|"geri-yukle")
+            cmd_restore "$1"
+            ;;
+        "update-check"|"guncelleme-kontrol")
+            cmd_update_check
+            ;;
         "")
+            check_update
             cmd_help
             ;;
         *)
