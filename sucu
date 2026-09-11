@@ -226,6 +226,53 @@ need_cmd() {
     return 1
 }
 
+# Tehlikeli karakterleri içeren (komut enjeksiyonu) temel girdi kontrolü
+META_RE='[`$;|&><{}()]'
+sanitize_input() {
+    if [[ -z "$1" ]]; then
+        print_error "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Girdi boş olamaz"; else echo "Input cannot be empty"; fi)"
+        return 1
+    fi
+    if [[ "$1" == *$'\n'* || "$1" == *$'\r'* || "$1" == *$'\t'* ]]; then
+        print_error "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Girdide kontrol karakterleri bulunamaz"; else echo "Control characters are not allowed in input"; fi)"
+        return 1
+    fi
+    if [[ "$1" =~ $META_RE ]]; then
+        print_error "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Girdide geçersiz karakterler var"; else echo "Input contains invalid characters"; fi)"
+        return 1
+    fi
+    return 0
+}
+
+# Paket/servis/kullanıcı adları için sıkı doğrulama (yalnızca güvenli karakterler)
+strict_name() {
+    if ! sanitize_input "$1"; then
+        return 1
+    fi
+    if ! [[ "$1" =~ ^[A-Za-z0-9._@:+-]+$ ]]; then
+        print_error "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Geçersiz ad: $1"; else echo "Invalid name: $1"; fi)"
+        return 1
+    fi
+    return 0
+}
+
+# Kullanıcıdan güvenli girdi oku (boşluk ve özel karakter kontrolü)
+read_safe() {
+    local var="$1" prompt="$2" mode="${3:-loose}" readval
+    read -r -p "$prompt" readval
+    if ! sanitize_input "$readval"; then
+        return 1
+    fi
+    if [[ "$mode" == "strict" ]]; then
+        if ! [[ "$readval" =~ ^[A-Za-z0-9._@:+-]+$ ]]; then
+            print_error "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Geçersiz karakter içeriyor: isimler yalnızca harf/rakam/.-_@:+ içerebilir"; else echo "Invalid characters: names may only contain letters/digits/.-_@:+"; fi)"
+            return 1
+        fi
+    fi
+    printf -v "$var" '%s' "$readval"
+    return 0
+}
+
 # --- Paket yöneticisi soyutlaması ---------------------------------
 
 pkg_update() {
@@ -361,6 +408,14 @@ pkg_updates_count() {
 # --- Servis yöneticisi soyutlaması --------------------------------
 
 svc_has_systemd() { command -v systemctl >/dev/null 2>&1; }
+
+svc_is_active() {
+    if svc_has_systemd; then
+        systemctl is-active --quiet "$1"
+    else
+        service "$1" status >/dev/null 2>&1
+    fi
+}
 
 svc_start() {
     if svc_has_systemd; then run_privileged systemctl start -- "$1"; else run_privileged service "$1" start; fi
@@ -697,15 +752,19 @@ cmd_user_management() {
     
     case $choice in
         1)
-            read -p "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Kullanıcı adı: "; else echo "Username: "; fi)" username
-            if run_privileged useradd -m "$username"; then
-                print_success "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Kullanıcı eklendi: $username"; else echo "User added: $username"; fi)"
+            if read_safe username "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Kullanıcı adı: "; else echo "Username: "; fi)" strict; then
+                if run_privileged useradd -m -- "$username"; then
+                    print_info "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "$username için şifre belirleyin:"; else echo "Set a password for $username:"; fi)"
+                    run_privileged passwd -- "$username"
+                    print_success "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Kullanıcı eklendi: $username"; else echo "User added: $username"; fi)"
+                fi
             fi
             ;;
         2)
-            read -p "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Silinecek kullanıcı adı: "; else echo "Username to remove: "; fi)" username
-            if run_privileged userdel -r "$username"; then
-                print_success "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Kullanıcı silindi: $username"; else echo "User removed: $username"; fi)"
+            if read_safe username "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Silinecek kullanıcı adı: "; else echo "Username to remove: "; fi)" strict; then
+                if run_privileged userdel -r -- "$username"; then
+                    print_success "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Kullanıcı silindi: $username"; else echo "User removed: $username"; fi)"
+                fi
             fi
             ;;
         3)
@@ -751,26 +810,30 @@ cmd_service_management() {
     
     case $choice in
         1)
-            read -p "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Başlatılacak servis adı: "; else echo "Service name to start: "; fi)" service
-            if svc_start "$service"; then
-                print_success "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Servis başlatıldı: $service"; else echo "Service started: $service"; fi)"
+            if read_safe service "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Başlatılacak servis adı: "; else echo "Service name to start: "; fi)" strict; then
+                if svc_start "$service"; then
+                    print_success "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Servis başlatıldı: $service"; else echo "Service started: $service"; fi)"
+                fi
             fi
             ;;
         2)
-            read -p "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Durdurulacak servis adı: "; else echo "Service name to stop: "; fi)" service
-            if svc_stop "$service"; then
-                print_success "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Servis durduruldu: $service"; else echo "Service stopped: $service"; fi)"
+            if read_safe service "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Durdurulacak servis adı: "; else echo "Service name to stop: "; fi)" strict; then
+                if svc_stop "$service"; then
+                    print_success "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Servis durduruldu: $service"; else echo "Service stopped: $service"; fi)"
+                fi
             fi
             ;;
         3)
-            read -p "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Yeniden başlatılacak servis adı: "; else echo "Service name to restart: "; fi)" service
-            if svc_restart "$service"; then
-                print_success "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Servis yeniden başlatıldı: $service"; else echo "Service restarted: $service"; fi)"
+            if read_safe service "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Yeniden başlatılacak servis adı: "; else echo "Service name to restart: "; fi)" strict; then
+                if svc_restart "$service"; then
+                    print_success "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Servis yeniden başlatıldı: $service"; else echo "Service restarted: $service"; fi)"
+                fi
             fi
             ;;
         4)
-            read -p "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Durumu gösterilecek servis adı: "; else echo "Service name to check: "; fi)" service
-            svc_status "$service"
+            if read_safe service "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Durumu gösterilecek servis adı: "; else echo "Service name to check: "; fi)" strict; then
+                svc_status "$service"
+            fi
             ;;
         5)
             svc_list
@@ -882,28 +945,33 @@ cmd_package_management() {
     
     case $choice in
         1)
-            read -p "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Aranacak paket: "; else echo "Package to search: "; fi)" package
-            pkg_search "$package"
+            if read_safe package "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Aranacak paket: "; else echo "Package to search: "; fi)"; then
+                pkg_search "$package"
+            fi
             ;;
         2)
-            read -p "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Yüklenecek paket: "; else echo "Package to install: "; fi)" package
-            pkg_install "$package"
+            if read_safe package "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Yüklenecek paket: "; else echo "Package to install: "; fi)"; then
+                pkg_install "$package"
+            fi
             ;;
         3)
-            read -p "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Kaldırılacak paket: "; else echo "Package to remove: "; fi)" package
-            pkg_remove "$package"
+            if read_safe package "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Kaldırılacak paket: "; else echo "Package to remove: "; fi)"; then
+                pkg_remove "$package"
+            fi
             ;;
         4)
             pkg_list | less
             ;;
         5)
-            read -p "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Bilgisi gösterilecek paket: "; else echo "Package for info: "; fi)" package
-            pkg_info "$package"
+            if read_safe package "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Bilgisi gösterilecek paket: "; else echo "Package for info: "; fi)"; then
+                pkg_info "$package"
+            fi
             ;;
         6)
             if [[ "$PKG_MGR" == "pacman" && -n "$AUR_HELPER" ]]; then
-                read -p "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "AUR'da aranacak paket: "; else echo "Package to search in AUR: "; fi)" package
-                "$AUR_HELPER" -Ss -- "$package"
+                if read_safe package "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "AUR'da aranacak paket: "; else echo "Package to search in AUR: "; fi)"; then
+                    "$AUR_HELPER" -Ss -- "$package"
+                fi
             elif [[ "$PKG_MGR" == "pacman" ]]; then
                 print_error "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "AUR helper (yay/paru) yüklü değil"; else echo "AUR helper (yay/paru) not installed"; fi)"
             else
@@ -1161,27 +1229,35 @@ cmd_security_check() {
     
     echo
     
-    # SSH yapılandırma kontrolü
+    # SSH yapılandırma kontrolü (Include dizinleriyle birlikte)
     if [[ -f /etc/ssh/sshd_config ]]; then
-        if grep -q "PermitRootLogin yes" /etc/ssh/sshd_config; then
+        local root_policy=""
+        root_policy=$(grep -h '^\s*PermitRootLogin' /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf 2>/dev/null | sed 's/^[[:space:]]*PermitRootLogin[[:space:]]*//' | tail -1)
+        if [[ -z "$root_policy" ]]; then
+            print_info "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "SSH PermitRootLogin açıkça belirtilmemiş (varsayılan)"; else echo "SSH PermitRootLogin not explicitly set (default)"; fi)"
+        elif [[ "$root_policy" == "yes" ]]; then
             print_warning "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "SSH root girişi etkin - güvenlik riski!"; else echo "SSH root login enabled - security risk!"; fi)"
         else
-            print_success "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "SSH root girişi devre dışı"; else echo "SSH root login disabled"; fi)"
+            print_success "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "SSH root girişi devre dışı ($root_policy)"; else echo "SSH root login disabled ($root_policy)"; fi)"
         fi
     fi
     
-    # Firewall durumu
-    if systemctl is-active --quiet ufw; then
+    # Firewall durumu (ufw, firewalld, nftables, iptables)
+    if svc_is_active ufw; then
         print_success "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "UFW firewall aktif"; else echo "UFW firewall active"; fi)"
-    elif systemctl is-active --quiet iptables; then
+    elif svc_is_active firewalld; then
+        print_success "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "firewalld aktif"; else echo "firewalld active"; fi)"
+    elif svc_is_active nftables; then
+        print_success "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "nftables aktif"; else echo "nftables active"; fi)"
+    elif svc_is_active iptables; then
         print_success "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "iptables firewall aktif"; else echo "iptables firewall active"; fi)"
     else
         print_warning "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Firewall aktif değil"; else echo "Firewall not active"; fi)"
     fi
     
-    # Sudo yapılandırması
+    # Sudo yapılandırması (ana dosya + /etc/sudoers.d/)
     if [[ -f /etc/sudoers ]]; then
-        if grep -q "NOPASSWD" /etc/sudoers; then
+        if grep -q "NOPASSWD" /etc/sudoers || grep -rq "NOPASSWD" /etc/sudoers.d/ 2>/dev/null; then
             print_warning "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Şifresiz sudo yapılandırması bulundu"; else echo "Passwordless sudo configuration found"; fi)"
         else
             print_success "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Sudo yapılandırması güvenli"; else echo "Sudo configuration secure"; fi)"
