@@ -1,5 +1,5 @@
 #!/bin/bash
-
+# shellcheck disable=SC1090
 # SUCU - Gelişmiş Sistem Yönetim Aracı
 # Versiyon: 0.3
 # Arch, Debian/Ubuntu, Fedora/RHEL ve openSUSE tabanlı sistemleri destekler
@@ -24,12 +24,10 @@ declare -A ICONS=(
     [ERROR]='❌'
     [WARNING]='⚠️'
     [INFO]='ℹ️'
-    [ROCKET]='🚀'
     [GEAR]='⚙️'
     [MONITOR]='📊'
     [NETWORK]='🌐'
     [DISK]='💾'
-    [SHIELD]='🛡️'
     [UPDATE]='🔄'
     [CLEAN]='🧹'
     [BACKUP]='💼'
@@ -41,10 +39,7 @@ declare -A ICONS=(
     [SEARCH]='🔍'
     [PACKAGE]='📦'
     [TUTORIAL]='📚'
-    [GAMING]='🎮'
     [SECURITY]='🔒'
-    [TIMER]='⏱️'
-    [CONFIG]='⚙️'
 )
 
 # Dil sistemi
@@ -83,7 +78,6 @@ load_language() {
                 [CLEAN_ORPHANS]="Dağıtılmış paketler temizlendi"
                 [ALL_CLEANED]="Tüm temizlik işlemleri tamamlandı"
                 [TEMPERATURE]="Sıcaklık"
-                [USAGE_LINE]="kullanım"
             )
             ;;
         "en"|*)
@@ -115,7 +109,6 @@ load_language() {
                 [CLEAN_ORPHANS]="Orphaned packages cleaned"
                 [ALL_CLEANED]="All cleaning operations completed"
                 [TEMPERATURE]="Temperature"
-                [USAGE_LINE]="usage"
             )
             ;;
     esac
@@ -173,6 +166,7 @@ PKG_MGR=""          # pacman | apt | dnf | zypper | unknown
 DISTRO_NAME=""
 AUR_HELPER=""       # Arch tabanlılarda yay / paru (varsa)
 
+# shellcheck source=/etc/os-release disable=SC1091,SC2153
 detect_distro() {
     local id="" id_like=""
     DISTRO_NAME="Linux"
@@ -485,21 +479,6 @@ show_tip() {
     fi
 }
 
-# Yükleme animasyonu
-loading_animation() {
-    local msg="$1"
-    local duration=${2:-2}
-    local chars="⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
-    local i=0
-    
-    while [ $i -lt $((duration * 10)) ]; do
-        printf "\r${COLORS[YELLOW]}${chars:$((i%10)):1} $msg${COLORS[RESET]}"
-        sleep 0.1
-        ((i++))
-    done
-    printf "\r${COLORS[GREEN]}${ICONS[SUCCESS]} $msg ${LANG_STRINGS[COMPLETED]}${COLORS[RESET]}\n"
-}
-
 # Log fonksiyonu
 log_action() {
     echo "[$(date '+%Y-%m-%d %H:%M:%S')] $1" >> "$SUCU_LOG_FILE"
@@ -531,26 +510,28 @@ cmd_system_info() {
     echo -e "\n${COLORS[BOLD]}${ICONS[MONITOR]} $(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Kaynak Kullanımı:"; else echo "Resource Usage:"; fi)${COLORS[RESET]}"
     
     # CPU Kullanımı
+    local cpu_usage
     cpu_usage=$(top -bn1 | grep "Cpu(s)" | sed "s/.*, *\([0-9.]*\)%* id.*/\1/" | awk '{print 100 - $1}')
     echo -e "CPU: ${COLORS[YELLOW]}${cpu_usage}%${COLORS[RESET]}"
     
-    # Bellek kullanımı
-    mem_info=$(free | grep Mem)
-    mem_total=$(echo $mem_info | awk '{printf "%.1f", $2/1024}')
-    mem_used=$(echo $mem_info | awk '{printf "%.1f", $3/1024}')
-    mem_percent=$(echo $mem_info | awk '{printf "%.0f", $3/$2 * 100.0}')
+    # Bellek kullanımı (KB -> GB)
+    local mem_total mem_used mem_percent
+    mem_total=$(free | awk '/Mem:/ {printf "%.1f", $2/1048576}')
+    mem_used=$(free | awk '/Mem:/ {printf "%.1f", $3/1048576}')
+    mem_percent=$(free | awk '/Mem:/ {printf "%.0f", $3/$2*100}')
     echo -e "RAM: ${COLORS[YELLOW]}${mem_used}GB / ${mem_total}GB (${mem_percent}%)${COLORS[RESET]}"
     
     # Disk kullanımı
-    disk_info=$(df -h / | tail -1)
-    disk_total=$(echo $disk_info | awk '{print $2}')
-    disk_used=$(echo $disk_info | awk '{print $3}')
-    disk_percent=$(echo $disk_info | awk '{print $5}')
+    local disk_total disk_used disk_percent
+    disk_total=$(df -h / | awk 'NR==2 {print $2}')
+    disk_used=$(df -h / | awk 'NR==2 {print $3}')
+    disk_percent=$(df -h / | awk 'NR==2 {print $5}')
     echo -e "Disk: ${COLORS[YELLOW]}${disk_used} / ${disk_total} (${disk_percent})${COLORS[RESET]}"
     
     # Sıcaklık bilgisi (varsa)
+    local temp
     if [[ -f /sys/class/thermal/thermal_zone0/temp ]]; then
-        temp=$(cat /sys/class/thermal/thermal_zone0/temp | awk '{print $1/1000}')
+        temp=$(awk '{print $1/1000}' < /sys/class/thermal/thermal_zone0/temp)
         echo -e "${LANG_STRINGS[TEMPERATURE]}: ${COLORS[YELLOW]}${temp}°C${COLORS[RESET]}"
     fi
     
@@ -569,6 +550,8 @@ cmd_system_monitor() {
     show_banner
     print_header "${LANG_STRINGS[SYSTEM_MONITOR]} ${ICONS[MONITOR]}"
     
+    local choice=""
+    
     if [[ "$SUCU_LANG" == "tr" ]]; then
         echo -e "${COLORS[CYAN]}Sistem izleme araçları:${COLORS[RESET]}"
         echo -e "1) ${COLORS[GREEN]}Genel sistem durumu (top)${COLORS[RESET]}"
@@ -584,7 +567,7 @@ cmd_system_monitor() {
     fi
     echo
     
-    read -p "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Seçiminiz (1-4): "; else echo "Your choice (1-4): "; fi)" choice
+    read -r -p "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Seçiminiz (1-4): "; else echo "Your choice (1-4): "; fi)" choice
     
     case $choice in
         1)
@@ -691,6 +674,8 @@ cmd_system_clean() {
     show_banner
     print_header "${LANG_STRINGS[SYSTEM_CLEAN]} ${ICONS[CLEAN]}"
     
+    local choice=""
+    
     if [[ "$SUCU_LANG" == "tr" ]]; then
         echo -e "${COLORS[CYAN]}Temizleme seçenekleri:${COLORS[RESET]}"
         echo -e "1) ${COLORS[GREEN]}Paket önbelleğini temizle${COLORS[RESET]}"
@@ -704,7 +689,7 @@ cmd_system_clean() {
     fi
     echo
     
-    read -p "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Seçiminiz (1-3): "; else echo "Your choice (1-3): "; fi)" choice
+    read -r -p "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Seçiminiz (1-3): "; else echo "Your choice (1-3): "; fi)" choice
     
     case $choice in
         1)
@@ -733,6 +718,8 @@ cmd_user_management() {
     show_banner
     print_header "${LANG_STRINGS[USER_MGMT]} ${ICONS[USER]}"
     
+    local choice="" username=""
+    
     if [[ "$SUCU_LANG" == "tr" ]]; then
         echo -e "${COLORS[CYAN]}Kullanıcı yönetimi seçenekleri:${COLORS[RESET]}"
         echo -e "1) ${COLORS[GREEN]}Kullanıcı ekle${COLORS[RESET]}"
@@ -748,7 +735,7 @@ cmd_user_management() {
     fi
     echo
     
-    read -p "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Seçiminiz (1-4): "; else echo "Your choice (1-4): "; fi)" choice
+    read -r -p "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Seçiminiz (1-4): "; else echo "Your choice (1-4): "; fi)" choice
     
     case $choice in
         1)
@@ -789,6 +776,8 @@ cmd_service_management() {
     show_banner
     print_header "${LANG_STRINGS[SERVICE_MGMT]} ${ICONS[GEAR]}"
     
+    local choice="" service=""
+    
     if [[ "$SUCU_LANG" == "tr" ]]; then
         echo -e "${COLORS[CYAN]}Servis yönetimi seçenekleri:${COLORS[RESET]}"
         echo -e "1) ${COLORS[GREEN]}Servis başlat${COLORS[RESET]}"
@@ -806,7 +795,7 @@ cmd_service_management() {
     fi
     echo
     
-    read -p "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Seçiminiz (1-5): "; else echo "Your choice (1-5): "; fi)" choice
+    read -r -p "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Seçiminiz (1-5): "; else echo "Your choice (1-5): "; fi)" choice
     
     case $choice in
         1)
@@ -860,7 +849,8 @@ cmd_system_doctor() {
     echo
     
     # Disk alanı kontrolü
-    local disk_usage=$(df / | tail -1 | awk '{print $5}' | sed 's/%//')
+    local disk_usage
+    disk_usage=$(df / | tail -1 | awk '{print $5}' | sed 's/%//')
     if [[ $disk_usage -gt 90 ]]; then
         print_error "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Disk alanı kritik seviyede: %$disk_usage"; else echo "Disk space critical: %$disk_usage"; fi)"
         ((issues++))
@@ -872,7 +862,8 @@ cmd_system_doctor() {
     fi
     
     # RAM kullanımı kontrolü
-    local mem_usage=$(free | grep Mem | awk '{printf("%.0f", $3/$2 * 100.0)}')
+    local mem_usage
+    mem_usage=$(free | grep Mem | awk '{printf("%.0f", $3/$2 * 100.0)}')
     if [[ $mem_usage -gt 90 ]]; then
         print_error "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "RAM kullanımı yüksek: %$mem_usage"; else echo "High RAM usage: %$mem_usage"; fi)"
         ((issues++))
@@ -883,7 +874,8 @@ cmd_system_doctor() {
     fi
     
     # Başarısız servisler
-    local failed_services=$(systemctl --failed --no-legend | wc -l)
+    local failed_services
+    failed_services=$(systemctl --failed --no-legend | wc -l)
     if [[ $failed_services -gt 0 ]]; then
         print_error "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "$failed_services başarısız servis bulundu"; else echo "$failed_services failed services found"; fi)"
         systemctl --failed --no-legend
@@ -922,6 +914,8 @@ cmd_package_management() {
     show_banner
     print_header "${LANG_STRINGS[PACKAGE_MGMT]} ${ICONS[PACKAGE]}"
     
+    local choice="" package=""
+    
     if [[ "$SUCU_LANG" == "tr" ]]; then
         echo -e "${COLORS[CYAN]}Paket yönetimi seçenekleri:${COLORS[RESET]}"
         echo -e "1) ${COLORS[GREEN]}Paket ara${COLORS[RESET]}"
@@ -941,7 +935,7 @@ cmd_package_management() {
     fi
     echo
     
-    read -p "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Seçiminiz (1-6): "; else echo "Your choice (1-6): "; fi)" choice
+    read -r -p "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Seçiminiz (1-6): "; else echo "Your choice (1-6): "; fi)" choice
     
     case $choice in
         1)
@@ -1184,6 +1178,8 @@ cmd_tutorial() {
     show_banner
     print_header "${LANG_STRINGS[TUTORIAL]} ${ICONS[TUTORIAL]}"
     
+    local choice=""
+    
     if [[ "$SUCU_LANG" == "tr" ]]; then
         echo -e "${COLORS[CYAN]}Linux öğretici konuları:${COLORS[RESET]}"
         echo -e "1) ${COLORS[GREEN]}Temel komutlar${COLORS[RESET]} (ls, cd, mkdir, vs.)"
@@ -1205,7 +1201,7 @@ cmd_tutorial() {
     fi
     echo
     
-    read -p "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Öğrenmek istediğiniz konu (1-7): "; else echo "Topic to learn (1-7): "; fi)" choice
+    read -r -p "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Öğrenmek istediğiniz konu (1-7): "; else echo "Topic to learn (1-7): "; fi)" choice
     
     if [[ "$choice" =~ ^[1-7]$ ]]; then
         tutorial_show "$choice"
@@ -1436,4 +1432,6 @@ main() {
 }
 
 # Ana fonksiyonu çalıştır
-main "$@"
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    main "$@"
+fi
