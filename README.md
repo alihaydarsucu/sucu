@@ -1,5 +1,5 @@
 <p align="center">
-    <img src="Readme Files/logo.png" alt="sucu Logo" width="120" height="120"/>
+    <img src="Readme Files/logo.png" alt="sucu Logo" width="150" height="150"/>
 </p>
 
 ---
