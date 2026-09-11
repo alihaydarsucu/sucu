@@ -1,6 +1,6 @@
 #!/bin/bash
 # shellcheck disable=SC1090
-# SUCU - Gelişmiş Sistem Yönetim Aracı
+# SUCU - Sistem Yönetim Aracı
 # Versiyon: 0.3
 # Arch, Debian/Ubuntu, Fedora/RHEL ve openSUSE tabanlı sistemleri destekler
 
@@ -51,7 +51,7 @@ load_language() {
     case "$1" in
         "tr")
             LANG_STRINGS=(
-                [WELCOME]="SUCU Gelişmiş Sistem Yönetim Aracı"
+                [WELCOME]="SUCU Sistem Yönetim Aracı"
                 [SUBTITLE]="Arch, Debian/Ubuntu, Fedora ve openSUSE tabanlı sistemler için tasarlandı"
                 [SYSTEM_INFO]="SİSTEM BİLGİLERİ"
                 [SYSTEM_MONITOR]="SİSTEM İZLEME"
@@ -82,7 +82,7 @@ load_language() {
             ;;
         "en"|*)
             LANG_STRINGS=(
-                [WELCOME]="SUCU Advanced System Management Tool"
+                [WELCOME]="SUCU System Management Tool"
                 [SUBTITLE]="Designed for Arch, Debian/Ubuntu, Fedora and openSUSE based systems"
                 [SYSTEM_INFO]="SYSTEM INFORMATION"
                 [SYSTEM_MONITOR]="SYSTEM MONITORING"
@@ -479,9 +479,26 @@ show_tip() {
     fi
 }
 
-# Log fonksiyonu
+# Log rotasyonu: 512KB üzerine çıkınca .1/.2'ye taşı
+rotate_log() {
+    [[ -f "$SUCU_LOG_FILE" ]] || return 0
+    local size
+    size=$(stat -c%s "$SUCU_LOG_FILE" 2>/dev/null || echo 0)
+    if (( size > 512000 )); then
+        [[ -f "$SUCU_LOG_FILE.1" ]] && mv -f "$SUCU_LOG_FILE.1" "$SUCU_LOG_FILE.2"
+        mv -f "$SUCU_LOG_FILE" "$SUCU_LOG_FILE.1"
+        : > "$SUCU_LOG_FILE"
+    fi
+}
+
+# Log fonksiyonu (seviyeli + rotasyonlu)
+# Kullanım: log_action "mesaj" [info|debug]
 log_action() {
-    echo "[$(date '+%Y-%m-%d %H:%M:%S')] $1" >> "$SUCU_LOG_FILE"
+    local level="${2:-info}"
+    [[ "$SUCU_LOG_LEVEL" == "silent" ]] && return 0
+    [[ "$level" == "debug" && "$SUCU_LOG_LEVEL" != "debug" ]] && return 0
+    rotate_log
+    echo "[$(date '+%Y-%m-%d %H:%M:%S')] [$level] $1" >> "$SUCU_LOG_FILE"
 }
 
 # Sistem bilgisi fonksiyonu
@@ -1339,6 +1356,7 @@ main() {
     detect_distro
     
     local command=""
+    local explicit_lang=""
     
     # Global seçenekleri işle (dil, yardım, sürüm)
     while [[ $# -gt 0 ]]; do
@@ -1346,6 +1364,7 @@ main() {
             "-tr")
                 SUCU_LANG="tr"
                 load_language "tr"
+                explicit_lang="1"
                 shift
                 ;;
             "--lang")
@@ -1355,11 +1374,13 @@ main() {
                 fi
                 SUCU_LANG="$2"
                 load_language "$SUCU_LANG"
+                explicit_lang="1"
                 shift 2
                 ;;
             "--lang="*)
                 SUCU_LANG="${1#--lang=}"
                 load_language "$SUCU_LANG"
+                explicit_lang="1"
                 shift
                 ;;
             "--help"|"-h"|"yardim")
@@ -1382,6 +1403,16 @@ main() {
                 ;;
         esac
     done
+    
+    # Türkçe komut alias'ı girildiyse ve dil açıkça belirtilmediyse Türkçe'ye geç
+    if [[ -z "$explicit_lang" && "$SUCU_LANG" == "en" ]]; then
+        case "$command" in
+            sistem-bilgisi|sistem-izle|ag-bilgisi|sistem-guncelle|disk-bilgisi|sistem-temizle|kullanici-yonetimi|servis-yonetimi|sistem-doktoru|paket-yonetimi|ogretici|guvenlik-kontrol|yardim)
+                SUCU_LANG="tr"
+                load_language "tr"
+                ;;
+        esac
+    fi
     
     case "$command" in
         "system-info"|"sistem-bilgisi")
