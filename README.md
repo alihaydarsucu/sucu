@@ -61,13 +61,17 @@ The script falls back gracefully when optional tools are missing (e.g. `btop` �
 
 ## 📦 Installation
 
-### 🐧 Arch Linux (via AUR)
+The package is not published to the AUR (or any other repository) yet, so for now you can build or copy the script directly.
+
+### 🐧 Arch Linux (from source with makepkg)
 
 ```bash
 git clone https://github.com/alihaydarsucu/sucu.git
 cd sucu
 makepkg -si
 ```
+
+> AUR package is planned; this section will be updated once it is published.
 
 ### 🐧 Debian / Ubuntu / Fedora / openSUSE (manual)
 
