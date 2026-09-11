@@ -126,20 +126,25 @@ SUCU_CONFIG_FILE="$SUCU_CONFIG_DIR/config"
 # Yapılandırma dizinini oluştur
 mkdir -p "$SUCU_CONFIG_DIR"
 
-# Varsayılan yapılandırmayı yükle
-load_config() {
-    if [[ -f "$SUCU_CONFIG_FILE" ]]; then
-        source "$SUCU_CONFIG_FILE"
-    else
-        # Varsayılan yapılandırma oluştur
-        cat > "$SUCU_CONFIG_FILE" << EOF
-# SUCU Yapılandırma Dosyası
+# Varsayılan yapılandırma değerleri (dosya yoksa da bellekte geçerli)
 SUCU_DEFAULT_LANG="en"
 SUCU_AUTO_UPDATE_CHECK="true"
 SUCU_SHOW_TIPS="true"
 SUCU_LOG_LEVEL="info"
+
+# Yapılandırmayı yükle
+load_config() {
+    if [[ -f "$SUCU_CONFIG_FILE" ]]; then
+        source "$SUCU_CONFIG_FILE"
+    else
+        # Varsayılan yapılandırmayı oluştur
+        cat > "$SUCU_CONFIG_FILE" << EOF
+# SUCU Yapılandırma Dosyası
+SUCU_DEFAULT_LANG="$SUCU_DEFAULT_LANG"
+SUCU_AUTO_UPDATE_CHECK="$SUCU_AUTO_UPDATE_CHECK"
+SUCU_SHOW_TIPS="$SUCU_SHOW_TIPS"
+SUCU_LOG_LEVEL="$SUCU_LOG_LEVEL"
 EOF
-        SUCU_DEFAULT_LANG="en"
     fi
     
     # Dil argümanı kontrolü
@@ -468,7 +473,7 @@ cmd_system_info() {
     
     # CPU Kullanımı
     cpu_usage=$(top -bn1 | grep "Cpu(s)" | sed "s/.*, *\([0-9.]*\)%* id.*/\1/" | awk '{print 100 - $1}')
-    echo -e "CPU: ${COLORS[YELLOW]}%${cpu_usage}${COLORS[RESET]}"
+    echo -e "CPU: ${COLORS[YELLOW]}${cpu_usage}%${COLORS[RESET]}"
     
     # Bellek kullanımı
     mem_info=$(free | grep Mem)
@@ -629,20 +634,18 @@ cmd_system_clean() {
     
     if [[ "$SUCU_LANG" == "tr" ]]; then
         echo -e "${COLORS[CYAN]}Temizleme seçenekleri:${COLORS[RESET]}"
-        echo -e "1) ${COLORS[GREEN]}Önbellekleri temizle${COLORS[RESET]}"
+        echo -e "1) ${COLORS[GREEN]}Paket önbelleğini temizle${COLORS[RESET]}"
         echo -e "2) ${COLORS[GREEN]}Kullanılmayan paketleri kaldır${COLORS[RESET]}"
-        echo -e "3) ${COLORS[GREEN]}Dağıtılmış paketleri temizle${COLORS[RESET]}"
-        echo -e "4) ${COLORS[GREEN]}Tümünü temizle${COLORS[RESET]}"
+        echo -e "3) ${COLORS[GREEN]}Tümünü temizle${COLORS[RESET]}"
     else
         echo -e "${COLORS[CYAN]}Cleaning options:${COLORS[RESET]}"
         echo -e "1) ${COLORS[GREEN]}Clear package cache${COLORS[RESET]}"
         echo -e "2) ${COLORS[GREEN]}Remove unused packages${COLORS[RESET]}"
-        echo -e "3) ${COLORS[GREEN]}Clean orphaned packages${COLORS[RESET]}"
-        echo -e "4) ${COLORS[GREEN]}Clean all${COLORS[RESET]}"
+        echo -e "3) ${COLORS[GREEN]}Clean all${COLORS[RESET]}"
     fi
     echo
     
-    read -p "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Seçiminiz (1-4): "; else echo "Your choice (1-4): "; fi)" choice
+    read -p "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Seçiminiz (1-3): "; else echo "Your choice (1-3): "; fi)" choice
     
     case $choice in
         1)
@@ -656,11 +659,6 @@ cmd_system_clean() {
             fi
             ;;
         3)
-            if pkg_remove_orphans; then
-                print_success "${LANG_STRINGS[CLEAN_ORPHANS]}"
-            fi
-            ;;
-        4)
             pkg_clean_cache
             pkg_remove_orphans
             print_success "${LANG_STRINGS[ALL_CLEANED]}"
@@ -914,6 +912,201 @@ cmd_package_management() {
     log_action "Package management operation performed: choice $choice"
 }
 
+# Öğretici içeriği göster (tüm konular: 1-7)
+tutorial_show() {
+    local topic="$1"
+    local tr_lang=0
+    [[ "$SUCU_LANG" == "tr" ]] && tr_lang=1
+
+    if ((tr_lang)); then
+        case "$topic" in
+            1)
+                echo -e "${COLORS[YELLOW]}📚 TEMEL KOMUTLAR:${COLORS[RESET]}"
+                echo -e "• ${COLORS[GREEN]}ls${COLORS[RESET]} - Dosyaları listele"
+                echo -e "• ${COLORS[GREEN]}cd${COLORS[RESET]} - Dizin değiştir"
+                echo -e "• ${COLORS[GREEN]}pwd${COLORS[RESET]} - Mevcut dizini göster"
+                echo -e "• ${COLORS[GREEN]}mkdir${COLORS[RESET]} - Yeni dizin oluştur"
+                echo -e "• ${COLORS[GREEN]}touch${COLORS[RESET]} - Boş dosya oluştur"
+                echo -e "\n${COLORS[CYAN]}Örnek kullanım:${COLORS[RESET]}"
+                echo -e "ls -la          # Detaylı liste"
+                echo -e "cd /home        # Home dizinine git"
+                echo -e "mkdir yeni_klasor # Yeni klasör oluştur"
+                ;;
+            2)
+                echo -e "${COLORS[YELLOW]}📁 DOSYA YÖNETİMİ:${COLORS[RESET]}"
+                echo -e "• ${COLORS[GREEN]}cp${COLORS[RESET]} - Dosya kopyala"
+                echo -e "• ${COLORS[GREEN]}mv${COLORS[RESET]} - Dosya taşı/yeniden adlandır"
+                echo -e "• ${COLORS[GREEN]}rm${COLORS[RESET]} - Dosya sil"
+                echo -e "• ${COLORS[GREEN]}find${COLORS[RESET]} - Dosya ara"
+                echo -e "\n${COLORS[CYAN]}Örnek kullanım:${COLORS[RESET]}"
+                echo -e "cp dosya.txt kopya.txt    # Dosya kopyala"
+                echo -e "mv eski.txt yeni.txt      # Yeniden adlandır"
+                echo -e "rm dosya.txt              # Dosya sil"
+                echo -e "find . -name '*.txt'      # txt dosyalarını ara"
+                ;;
+            3)
+                echo -e "${COLORS[YELLOW]}✏️  METİN DÜZENLEYİCİLERİ:${COLORS[RESET]}"
+                echo -e "• ${COLORS[GREEN]}nano${COLORS[RESET]} - Yeni başlayanlar için basit editör"
+                echo -e "• ${COLORS[GREEN]}vim${COLORS[RESET]} - Güçlü, modlu editör"
+                echo -e "\n${COLORS[CYAN]}Örnek kullanım:${COLORS[RESET]}"
+                echo -e "nano dosya.txt   # Dosyayı nano ile aç"
+                echo -e "vim dosya.txt    # Dosyayı vim ile aç"
+                echo -e "\n${COLORS[CYAN]}İpucu:${COLORS[RESET]} nano'yu 'dosya.txt' yazıp Ctrl+O ile kaydedebilir, Ctrl+X ile çıkabilirsiniz."
+                ;;
+            4)
+                echo -e "${COLORS[YELLOW]}🖥️  SİSTEM BİLGİLERİ:${COLORS[RESET]}"
+                echo -e "• ${COLORS[GREEN]}ps${COLORS[RESET]} - Çalışan süreçleri listele"
+                echo -e "• ${COLORS[GREEN]}top${COLORS[RESET]} - Canlı süreç görünümü"
+                echo -e "• ${COLORS[GREEN]}df -h${COLORS[RESET]} - Disk kullanımı"
+                echo -e "• ${COLORS[GREEN]}free -h${COLORS[RESET]} - Bellek kullanımı"
+                echo -e "• ${COLORS[GREEN]}uname -a${COLORS[RESET]} - Çekirdek bilgisi"
+                echo -e "\n${COLORS[CYAN]}Örnek kullanım:${COLORS[RESET]}"
+                echo -e "ps aux | grep firefox   # Firefox sürecini bul"
+                echo -e "df -h                    # Disk kullanımını göster"
+                ;;
+            5)
+                echo -e "${COLORS[YELLOW]}🌐 AĞ KOMUTLARI:${COLORS[RESET]}"
+                echo -e "• ${COLORS[GREEN]}ping${COLORS[RESET]} - Bağlantı testi (ICMP)"
+                echo -e "• ${COLORS[GREEN]}wget${COLORS[RESET]} - Dosya indir (basit)"
+                echo -e "• ${COLORS[GREEN]}curl${COLORS[RESET]} - HTTP/API isteği"
+                echo -e "• ${COLORS[GREEN]}ip a${COLORS[RESET]} - Ağ arayüzleri"
+                echo -e "\n${COLORS[CYAN]}Örnek kullanım:${COLORS[RESET]}"
+                echo -e "ping -c 4 google.com    # 4 paket gönder"
+                echo -e "curl -I https://example.com   # Başlıkları gör"
+                ;;
+            6)
+                echo -e "${COLORS[YELLOW]}🔐 İZİNLER:${COLORS[RESET]}"
+                echo -e "• ${COLORS[GREEN]}chmod${COLORS[RESET]} - Dosya izinlerini değiştir"
+                echo -e "• ${COLORS[GREEN]}chown${COLORS[RESET]} - Sahibi değiştir"
+                echo -e "\n${COLORS[CYAN]}Örnek kullanım:${COLORS[RESET]}"
+                echo -e "chmod +x betik.sh      # Çalıştırma izni ver"
+                echo -e "chmod 755 klasor       # rwxr-xr-x"
+                echo -e "chown kullanici:grup dosya.txt   # Sahibi değiştir"
+                ;;
+            7)
+                echo -e "${COLORS[YELLOW]}📦 PAKET YÖNETİMİ (${PKG_MGR^^}):${COLORS[RESET]}"
+                if [[ "$PKG_MGR" == "pacman" ]]; then
+                    echo -e "• ${COLORS[GREEN]}pacman -S paket${COLORS[RESET]} - Paket yükle"
+                    echo -e "• ${COLORS[GREEN]}pacman -Rns paket${COLORS[RESET]} - Paket kaldır"
+                    echo -e "• ${COLORS[GREEN]}pacman -Syu${COLORS[RESET]} - Sistem güncelle"
+                    echo -e "• ${COLORS[GREEN]}pacman -Ss arama${COLORS[RESET]} - Paket ara"
+                    echo -e "• ${COLORS[GREEN]}pacman -Q${COLORS[RESET]} - Yüklü paketleri listele"
+                    [[ -n "$AUR_HELPER" ]] && echo -e "• ${COLORS[GREEN]}$AUR_HELPER -S paket${COLORS[RESET]} - AUR paketi yükle"
+                elif [[ "$PKG_MGR" == "apt" ]]; then
+                    echo -e "• ${COLORS[GREEN]}sudo apt install paket${COLORS[RESET]} - Paket yükle"
+                    echo -e "• ${COLORS[GREEN]}sudo apt purge paket${COLORS[RESET]} - Paket kaldır"
+                    echo -e "• ${COLORS[GREEN]}sudo apt update && sudo apt upgrade${COLORS[RESET]} - Sistem güncelle"
+                    echo -e "• ${COLORS[GREEN]}apt-cache search arama${COLORS[RESET]} - Paket ara"
+                    echo -e "• ${COLORS[GREEN]}dpkg -l${COLORS[RESET]} - Yüklü paketleri listele"
+                elif [[ "$PKG_MGR" == "dnf" ]]; then
+                    echo -e "• ${COLORS[GREEN]}sudo dnf install paket${COLORS[RESET]} - Paket yükle"
+                    echo -e "• ${COLORS[GREEN]}sudo dnf remove paket${COLORS[RESET]} - Paket kaldır"
+                    echo -e "• ${COLORS[GREEN]}sudo dnf upgrade${COLORS[RESET]} - Sistem güncelle"
+                    echo -e "• ${COLORS[GREEN]}dnf search arama${COLORS[RESET]} - Paket ara"
+                else
+                    echo -e "${COLORS[CYAN]}Paket yöneticiniz için özel örnek bulunmuyor.${COLORS[RESET]}"
+                fi
+                echo -e "\n${COLORS[CYAN]}Güvenlik:${COLORS[RESET]}"
+                echo -e "Paket yüklerken her zaman güvenilir kaynaklardan yükleyin!"
+                ;;
+            *) return 1 ;;
+        esac
+    else
+        case "$topic" in
+            1)
+                echo -e "${COLORS[YELLOW]}📚 BASIC COMMANDS:${COLORS[RESET]}"
+                echo -e "• ${COLORS[GREEN]}ls${COLORS[RESET]} - List files"
+                echo -e "• ${COLORS[GREEN]}cd${COLORS[RESET]} - Change directory"
+                echo -e "• ${COLORS[GREEN]}pwd${COLORS[RESET]} - Show current directory"
+                echo -e "• ${COLORS[GREEN]}mkdir${COLORS[RESET]} - Create new directory"
+                echo -e "• ${COLORS[GREEN]}touch${COLORS[RESET]} - Create empty file"
+                echo -e "\n${COLORS[CYAN]}Example usage:${COLORS[RESET]}"
+                echo -e "ls -la          # Detailed list"
+                echo -e "cd /home        # Go to home directory"
+                echo -e "mkdir new_folder # Create new folder"
+                ;;
+            2)
+                echo -e "${COLORS[YELLOW]}📁 FILE MANAGEMENT:${COLORS[RESET]}"
+                echo -e "• ${COLORS[GREEN]}cp${COLORS[RESET]} - Copy file"
+                echo -e "• ${COLORS[GREEN]}mv${COLORS[RESET]} - Move/rename file"
+                echo -e "• ${COLORS[GREEN]}rm${COLORS[RESET]} - Remove file"
+                echo -e "• ${COLORS[GREEN]}find${COLORS[RESET]} - Search files"
+                echo -e "\n${COLORS[CYAN]}Example usage:${COLORS[RESET]}"
+                echo -e "cp file.txt copy.txt      # Copy file"
+                echo -e "mv old.txt new.txt        # Rename"
+                echo -e "rm file.txt               # Delete file"
+                echo -e "find . -name '*.txt'      # Find txt files"
+                ;;
+            3)
+                echo -e "${COLORS[YELLOW]}✏️  TEXT EDITORS:${COLORS[RESET]}"
+                echo -e "• ${COLORS[GREEN]}nano${COLORS[RESET]} - Simple editor for beginners"
+                echo -e "• ${COLORS[GREEN]}vim${COLORS[RESET]} - Powerful modal editor"
+                echo -e "\n${COLORS[CYAN]}Example usage:${COLORS[RESET]}"
+                echo -e "nano file.txt   # Open file with nano"
+                echo -e "vim file.txt    # Open file with vim"
+                echo -e "\n${COLORS[CYAN]}Tip:${COLORS[RESET]} Save with Ctrl+O, exit with Ctrl+X in nano."
+                ;;
+            4)
+                echo -e "${COLORS[YELLOW]}🖥️  SYSTEM INFORMATION:${COLORS[RESET]}"
+                echo -e "• ${COLORS[GREEN]}ps${COLORS[RESET]} - List running processes"
+                echo -e "• ${COLORS[GREEN]}top${COLORS[RESET]} - Live process view"
+                echo -e "• ${COLORS[GREEN]}df -h${COLORS[RESET]} - Disk usage"
+                echo -e "• ${COLORS[GREEN]}free -h${COLORS[RESET]} - Memory usage"
+                echo -e "• ${COLORS[GREEN]}uname -a${COLORS[RESET]} - Kernel information"
+                echo -e "\n${COLORS[CYAN]}Example usage:${COLORS[RESET]}"
+                echo -e "ps aux | grep firefox   # Find firefox process"
+                echo -e "df -h                    # Show disk usage"
+                ;;
+            5)
+                echo -e "${COLORS[YELLOW]}🌐 NETWORK COMMANDS:${COLORS[RESET]}"
+                echo -e "• ${COLORS[GREEN]}ping${COLORS[RESET]} - Connectivity test (ICMP)"
+                echo -e "• ${COLORS[GREEN]}wget${COLORS[RESET]} - Download files"
+                echo -e "• ${COLORS[GREEN]}curl${COLORS[RESET]} - HTTP/API requests"
+                echo -e "• ${COLORS[GREEN]}ip a${COLORS[RESET]} - Network interfaces"
+                echo -e "\n${COLORS[CYAN]}Example usage:${COLORS[RESET]}"
+                echo -e "ping -c 4 google.com    # Send 4 packets"
+                echo -e "curl -I https://example.com   # Show headers"
+                ;;
+            6)
+                echo -e "${COLORS[YELLOW]}🔐 PERMISSIONS:${COLORS[RESET]}"
+                echo -e "• ${COLORS[GREEN]}chmod${COLORS[RESET]} - Change file permissions"
+                echo -e "• ${COLORS[GREEN]}chown${COLORS[RESET]} - Change ownership"
+                echo -e "\n${COLORS[CYAN]}Example usage:${COLORS[RESET]}"
+                echo -e "chmod +x script.sh      # Make executable"
+                echo -e "chmod 755 folder        # rwxr-xr-x"
+                echo -e "chown user:group file.txt   # Change owner"
+                ;;
+            7)
+                echo -e "${COLORS[YELLOW]}📦 PACKAGE MANAGEMENT (${PKG_MGR^^}):${COLORS[RESET]}"
+                if [[ "$PKG_MGR" == "pacman" ]]; then
+                    echo -e "• ${COLORS[GREEN]}pacman -S package${COLORS[RESET]} - Install package"
+                    echo -e "• ${COLORS[GREEN]}pacman -Rns package${COLORS[RESET]} - Remove package"
+                    echo -e "• ${COLORS[GREEN]}pacman -Syu${COLORS[RESET]} - Update system"
+                    echo -e "• ${COLORS[GREEN]}pacman -Ss search${COLORS[RESET]} - Search package"
+                    echo -e "• ${COLORS[GREEN]}pacman -Q${COLORS[RESET]} - List installed packages"
+                    [[ -n "$AUR_HELPER" ]] && echo -e "• ${COLORS[GREEN]}$AUR_HELPER -S package${COLORS[RESET]} - Install AUR package"
+                elif [[ "$PKG_MGR" == "apt" ]]; then
+                    echo -e "• ${COLORS[GREEN]}sudo apt install package${COLORS[RESET]} - Install package"
+                    echo -e "• ${COLORS[GREEN]}sudo apt purge package${COLORS[RESET]} - Remove package"
+                    echo -e "• ${COLORS[GREEN]}sudo apt update && sudo apt upgrade${COLORS[RESET]} - Update system"
+                    echo -e "• ${COLORS[GREEN]}apt-cache search search${COLORS[RESET]} - Search package"
+                    echo -e "• ${COLORS[GREEN]}dpkg -l${COLORS[RESET]} - List installed packages"
+                elif [[ "$PKG_MGR" == "dnf" ]]; then
+                    echo -e "• ${COLORS[GREEN]}sudo dnf install package${COLORS[RESET]} - Install package"
+                    echo -e "• ${COLORS[GREEN]}sudo dnf remove package${COLORS[RESET]} - Remove package"
+                    echo -e "• ${COLORS[GREEN]}sudo dnf upgrade${COLORS[RESET]} - Update system"
+                    echo -e "• ${COLORS[GREEN]}dnf search search${COLORS[RESET]} - Search package"
+                else
+                    echo -e "${COLORS[CYAN]}No specific examples for your package manager.${COLORS[RESET]}"
+                fi
+                echo -e "\n${COLORS[CYAN]}Security:${COLORS[RESET]}"
+                echo -e "Always install packages from trusted sources!"
+                ;;
+            *) return 1 ;;
+        esac
+    fi
+}
+
 # Öğretici fonksiyonu
 cmd_tutorial() {
     show_banner
@@ -927,7 +1120,7 @@ cmd_tutorial() {
         echo -e "4) ${COLORS[GREEN]}Sistem bilgileri${COLORS[RESET]} (ps, top, df, free)"
         echo -e "5) ${COLORS[GREEN]}Ağ komutları${COLORS[RESET]} (ping, wget, curl)"
         echo -e "6) ${COLORS[GREEN]}Izinler${COLORS[RESET]} (chmod, chown)"
-        echo -e "7) ${COLORS[GREEN]}Pacman kullanımı${COLORS[RESET]} (paket yöneticisi)"
+        echo -e "7) ${COLORS[GREEN]}Paket yönetimi${COLORS[RESET]} (${PKG_MGR^^})"
     else
         echo -e "${COLORS[CYAN]}Linux tutorial topics:${COLORS[RESET]}"
         echo -e "1) ${COLORS[GREEN]}Basic commands${COLORS[RESET]} (ls, cd, mkdir, etc.)"
@@ -936,86 +1129,17 @@ cmd_tutorial() {
         echo -e "4) ${COLORS[GREEN]}System information${COLORS[RESET]} (ps, top, df, free)"
         echo -e "5) ${COLORS[GREEN]}Network commands${COLORS[RESET]} (ping, wget, curl)"
         echo -e "6) ${COLORS[GREEN]}Permissions${COLORS[RESET]} (chmod, chown)"
-        echo -e "7) ${COLORS[GREEN]}Pacman usage${COLORS[RESET]} (package manager)"
+        echo -e "7) ${COLORS[GREEN]}Package management${COLORS[RESET]} (${PKG_MGR^^})"
     fi
     echo
     
     read -p "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Öğrenmek istediğiniz konu (1-7): "; else echo "Topic to learn (1-7): "; fi)" choice
     
-    case $choice in
-        1)
-            if [[ "$SUCU_LANG" == "tr" ]]; then
-                echo -e "${COLORS[YELLOW]}📚 TEMEL KOMUTLAR:${COLORS[RESET]}"
-                echo -e "• ${COLORS[GREEN]}ls${COLORS[RESET]} - Dosyaları listele"
-                echo -e "• ${COLORS[GREEN]}cd${COLORS[RESET]} - Dizin değiştir"
-                echo -e "• ${COLORS[GREEN]}pwd${COLORS[RESET]} - Mevcut dizini göster"
-                echo -e "• ${COLORS[GREEN]}mkdir${COLORS[RESET]} - Yeni dizin oluştur"
-                echo -e "• ${COLORS[GREEN]}touch${COLORS[RESET]} - Boş dosya oluştur"
-                echo -e "\n${COLORS[CYAN]}Örnek kullanım:${COLORS[RESET]}"
-                echo -e "ls -la          # Detaylı liste"
-                echo -e "cd /home        # Home dizinine git"
-                echo -e "mkdir yeni_klasor # Yeni klasör oluştur"
-            else
-                echo -e "${COLORS[YELLOW]}📚 BASIC COMMANDS:${COLORS[RESET]}"
-                echo -e "• ${COLORS[GREEN]}ls${COLORS[RESET]} - List files"
-                echo -e "• ${COLORS[GREEN]}cd${COLORS[RESET]} - Change directory" 
-                echo -e "• ${COLORS[GREEN]}pwd${COLORS[RESET]} - Show current directory"
-                echo -e "• ${COLORS[GREEN]}mkdir${COLORS[RESET]} - Create new directory"
-                echo -e "• ${COLORS[GREEN]}touch${COLORS[RESET]} - Create empty file"
-                echo -e "\n${COLORS[CYAN]}Example usage:${COLORS[RESET]}"
-                echo -e "ls -la          # Detailed list"
-                echo -e "cd /home        # Go to home directory"
-                echo -e "mkdir new_folder # Create new folder"
-            fi
-            ;;
-        2)
-            if [[ "$SUCU_LANG" == "tr" ]]; then
-                echo -e "${COLORS[YELLOW]}📁 DOSYA YÖNETİMİ:${COLORS[RESET]}"
-                echo -e "• ${COLORS[GREEN]}cp${COLORS[RESET]} - Dosya kopyala"
-                echo -e "• ${COLORS[GREEN]}mv${COLORS[RESET]} - Dosya taşı/yeniden adlandır"
-                echo -e "• ${COLORS[GREEN]}rm${COLORS[RESET]} - Dosya sil"
-                echo -e "• ${COLORS[GREEN]}find${COLORS[RESET]} - Dosya ara"
-                echo -e "\n${COLORS[CYAN]}Örnek kullanım:${COLORS[RESET]}"
-                echo -e "cp dosya.txt kopya.txt    # Dosya kopyala"
-                echo -e "mv eski.txt yeni.txt      # Yeniden adlandır"
-                echo -e "rm dosya.txt              # Dosya sil"
-                echo -e "find . -name '*.txt'      # txt dosyalarını ara"
-            else
-                echo -e "${COLORS[YELLOW]}📁 FILE MANAGEMENT:${COLORS[RESET]}"
-                echo -e "• ${COLORS[GREEN]}cp${COLORS[RESET]} - Copy file"
-                echo -e "• ${COLORS[GREEN]}mv${COLORS[RESET]} - Move/rename file"
-                echo -e "• ${COLORS[GREEN]}rm${COLORS[RESET]} - Remove file"
-                echo -e "• ${COLORS[GREEN]}find${COLORS[RESET]} - Search files"
-                echo -e "\n${COLORS[CYAN]}Example usage:${COLORS[RESET]}"
-                echo -e "cp file.txt copy.txt      # Copy file"
-                echo -e "mv old.txt new.txt        # Rename"
-                echo -e "rm file.txt               # Delete file"
-                echo -e "find . -name '*.txt'      # Find txt files"
-            fi
-            ;;
-        7)
-            if [[ "$SUCU_LANG" == "tr" ]]; then
-                echo -e "${COLORS[YELLOW]}📦 PACMAN KULLANIMI:${COLORS[RESET]}"
-                echo -e "• ${COLORS[GREEN]}pacman -S paket${COLORS[RESET]} - Paket yükle"
-                echo -e "• ${COLORS[GREEN]}pacman -R paket${COLORS[RESET]} - Paket kaldır"
-                echo -e "• ${COLORS[GREEN]}pacman -Syu${COLORS[RESET]} - Sistem güncelle"
-                echo -e "• ${COLORS[GREEN]}pacman -Ss arama${COLORS[RESET]} - Paket ara"
-                echo -e "• ${COLORS[GREEN]}pacman -Q${COLORS[RESET]} - Yüklü paketleri listele"
-                echo -e "\n${COLORS[CYAN]}Güvenlik:${COLORS[RESET]}"
-                echo -e "Paket yüklerken her zaman güvenilir kaynaklardan yükleyin!"
-            else
-                echo -e "${COLORS[YELLOW]}📦 PACMAN USAGE:${COLORS[RESET]}"
-                echo -e "• ${COLORS[GREEN]}pacman -S package${COLORS[RESET]} - Install package"
-                echo -e "• ${COLORS[GREEN]}pacman -R package${COLORS[RESET]} - Remove package"
-                echo -e "• ${COLORS[GREEN]}pacman -Syu${COLORS[RESET]} - Update system"
-                echo -e "• ${COLORS[GREEN]}pacman -Ss search${COLORS[RESET]} - Search package"
-                echo -e "• ${COLORS[GREEN]}pacman -Q${COLORS[RESET]} - List installed packages"
-                echo -e "\n${COLORS[CYAN]}Security:${COLORS[RESET]}"
-                echo -e "Always install packages from trusted sources!"
-            fi
-            ;;
-        *) print_error "${LANG_STRINGS[INVALID_CHOICE]}" ;;
-    esac
+    if [[ "$choice" =~ ^[1-7]$ ]]; then
+        tutorial_show "$choice"
+    else
+        print_error "${LANG_STRINGS[INVALID_CHOICE]}"
+    fi
     
     log_action "Tutorial used: topic $choice"
 }
