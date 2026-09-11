@@ -82,6 +82,8 @@ load_language() {
                 [REMOVE_UNUSED]="Kullanılmayan paketler kaldırıldı"
                 [CLEAN_ORPHANS]="Dağıtılmış paketler temizlendi"
                 [ALL_CLEANED]="Tüm temizlik işlemleri tamamlandı"
+                [TEMPERATURE]="Sıcaklık"
+                [USAGE_LINE]="kullanım"
             )
             ;;
         "en"|*)
@@ -112,6 +114,8 @@ load_language() {
                 [REMOVE_UNUSED]="Unused packages removed"
                 [CLEAN_ORPHANS]="Orphaned packages cleaned"
                 [ALL_CLEANED]="All cleaning operations completed"
+                [TEMPERATURE]="Temperature"
+                [USAGE_LINE]="usage"
             )
             ;;
     esac
@@ -492,7 +496,7 @@ cmd_system_info() {
     # Sıcaklık bilgisi (varsa)
     if [[ -f /sys/class/thermal/thermal_zone0/temp ]]; then
         temp=$(cat /sys/class/thermal/thermal_zone0/temp | awk '{print $1/1000}')
-        echo -e "Sıcaklık: ${COLORS[YELLOW]}${temp}°C${COLORS[RESET]}"
+        echo -e "${LANG_STRINGS[TEMPERATURE]}: ${COLORS[YELLOW]}${temp}°C${COLORS[RESET]}"
     fi
     
     # İnternet bağlantısı kontrolü
@@ -1119,7 +1123,7 @@ cmd_tutorial() {
         echo -e "3) ${COLORS[GREEN]}Metin editörleri${COLORS[RESET]} (nano, vim)"
         echo -e "4) ${COLORS[GREEN]}Sistem bilgileri${COLORS[RESET]} (ps, top, df, free)"
         echo -e "5) ${COLORS[GREEN]}Ağ komutları${COLORS[RESET]} (ping, wget, curl)"
-        echo -e "6) ${COLORS[GREEN]}Izinler${COLORS[RESET]} (chmod, chown)"
+        echo -e "6) ${COLORS[GREEN]}İzinler${COLORS[RESET]} (chmod, chown)"
         echo -e "7) ${COLORS[GREEN]}Paket yönetimi${COLORS[RESET]} (${PKG_MGR^^})"
     else
         echo -e "${COLORS[CYAN]}Linux tutorial topics:${COLORS[RESET]}"
@@ -1202,7 +1206,7 @@ cmd_help() {
     print_header "${LANG_STRINGS[HELP_INFO]}"
     
     echo -e "${COLORS[BOLD]}${LANG_STRINGS[USAGE]}:${COLORS[RESET]}"
-    echo -e "  sucu [komut] [seçenekler]"
+    echo -e "  sucu [$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "komut"; else echo "command"; fi)] [$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "seçenekler"; else echo "options"; fi)]"
     
     echo -e "\n${COLORS[BOLD]}${LANG_STRINGS[MAIN_COMMANDS]}:${COLORS[RESET]}"
     if [[ "$SUCU_LANG" == "tr" ]]; then
@@ -1237,11 +1241,21 @@ cmd_help() {
     if [[ "$SUCU_LANG" == "tr" ]]; then
         echo -e "  sucu sistem-bilgisi"
         echo -e "  sucu -tr sistem-guncelle"
-        echo -e "  sucu ogretici"
+        echo -e "  sucu --lang tr ogretici"
+        echo -e "\n${COLORS[BOLD]}Seçenekler:${COLORS[RESET]}"
+        echo -e "  -tr | --lang tr    Türkçe arayüz"
+        echo -e "  --lang en          İngilizce arayüz"
+        echo -e "  -h | --help        Yardım"
+        echo -e "  -v | --version     Sürüm"
     else
         echo -e "  sucu system-info"
         echo -e "  sucu update"
-        echo -e "  sucu tutorial"
+        echo -e "  sucu --lang tr ogretici"
+        echo -e "\n${COLORS[BOLD]}Options:${COLORS[RESET]}"
+        echo -e "  -tr | --lang tr    Turkish interface"
+        echo -e "  --lang en          English interface"
+        echo -e "  -h | --help        Show help"
+        echo -e "  -v | --version     Show version"
     fi
     
     show_tip
@@ -1252,24 +1266,52 @@ main() {
     load_config "$@"
     detect_distro
     
-    # Komut kontrolü
-    case "$1" in
-        "-tr")
-            shift
-            SUCU_LANG="tr"
-            load_language "tr"
-            ;;
-        "--help"|"-h"|"yardim")
-            cmd_help
-            exit 0
-            ;;
-        "--version"|"-v")
-            echo "SUCU v${SUCU_VERSION}"
-            exit 0
-            ;;
-    esac
+    local command=""
     
-    case "$1" in
+    # Global seçenekleri işle (dil, yardım, sürüm)
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            "-tr")
+                SUCU_LANG="tr"
+                load_language "tr"
+                shift
+                ;;
+            "--lang")
+                if [[ $# -lt 2 ]]; then
+                    print_error "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "'--lang' için bir dil kodu gerekli (en/tr)"; else echo "'--lang' requires a language code (en/tr)"; fi)"
+                    exit 1
+                fi
+                SUCU_LANG="$2"
+                load_language "$SUCU_LANG"
+                shift 2
+                ;;
+            "--lang="*)
+                SUCU_LANG="${1#--lang=}"
+                load_language "$SUCU_LANG"
+                shift
+                ;;
+            "--help"|"-h"|"yardim")
+                cmd_help
+                exit 0
+                ;;
+            "--version"|"-v")
+                echo "SUCU v${SUCU_VERSION}"
+                exit 0
+                ;;
+            "-"*)
+                print_error "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Bilinmeyen seçenek: $1"; else echo "Unknown option: $1"; fi)"
+                cmd_help
+                exit 1
+                ;;
+            *)
+                command="$1"
+                shift
+                break
+                ;;
+        esac
+    done
+    
+    case "$command" in
         "system-info"|"sistem-bilgisi")
             cmd_system_info
             ;;
