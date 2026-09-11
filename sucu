@@ -2,7 +2,7 @@
 
 # SUCU - Gelişmiş Sistem Yönetim Aracı
 # Versiyon: 0.3
-# Arch Linux tabanlı sistemler için yazılmıştır
+# Arch, Debian/Ubuntu, Fedora/RHEL ve openSUSE tabanlı sistemleri destekler
 
 # Renkler ve Stil Tanımları
 declare -A COLORS=(
@@ -57,7 +57,7 @@ load_language() {
         "tr")
             LANG_STRINGS=(
                 [WELCOME]="SUCU Gelişmiş Sistem Yönetim Aracı"
-                [SUBTITLE]="Arch Linux tabanlı sistem yönetimi için tasarlandı"
+                [SUBTITLE]="Arch, Debian/Ubuntu, Fedora ve openSUSE tabanlı sistemler için tasarlandı"
                 [SYSTEM_INFO]="SİSTEM BİLGİLERİ"
                 [SYSTEM_MONITOR]="SİSTEM İZLEME"
                 [NETWORK_INFO]="AĞ BİLGİLERİ"
@@ -87,7 +87,7 @@ load_language() {
         "en"|*)
             LANG_STRINGS=(
                 [WELCOME]="SUCU Advanced System Management Tool"
-                [SUBTITLE]="Designed for Arch Linux based system management"
+                [SUBTITLE]="Designed for Arch, Debian/Ubuntu, Fedora and openSUSE based systems"
                 [SYSTEM_INFO]="SYSTEM INFORMATION"
                 [SYSTEM_MONITOR]="SYSTEM MONITORING"
                 [NETWORK_INFO]="NETWORK INFORMATION"
@@ -150,6 +150,223 @@ EOF
     fi
     
     load_language "$SUCU_LANG"
+}
+
+# ---------------------------------------------------------------
+# Dağıtım tespiti ve paket/servis soyutlama katmanı
+# Birden fazla Linux dağıtımını destekler:
+#   - pacman  (Arch, EndeavourOS, Manjaro)
+#   - apt     (Debian, Ubuntu, Mint, Raspbian, Pop!_OS)
+#   - dnf     (Fedora, RHEL, CentOS, Rocky, AlmaLinux)
+#   - zypper  (openSUSE, SUSE)
+# ---------------------------------------------------------------
+PKG_MGR=""          # pacman | apt | dnf | zypper | unknown
+DISTRO_NAME=""
+AUR_HELPER=""       # Arch tabanlılarda yay / paru (varsa)
+
+detect_distro() {
+    local id="" id_like=""
+    DISTRO_NAME="Linux"
+    if [[ -r /etc/os-release ]]; then
+        id=$(. /etc/os-release; printf '%s' "$ID")
+        id_like=$(. /etc/os-release; printf '%s' "$ID_LIKE")
+        DISTRO_NAME=$(grep '^PRETTY_NAME=' /etc/os-release | cut -d= -f2 | tr -d '"')
+    fi
+
+    case " $id $id_like " in
+        *" arch "*)     PKG_MGR="pacman" ;;
+        *" debian "*|*" ubuntu "*|*" raspbian "*|*" linuxmint "*|*" pop "*|*" elementary "*)
+                        PKG_MGR="apt" ;;
+        *" fedora "*|*" rhel "*|*" centos "*|*" rocky "*|*" alma "*)
+                        PKG_MGR="dnf" ;;
+        *" suse "*|*" opensuse "*)
+                        PKG_MGR="zypper" ;;
+        *)              PKG_MGR="unknown" ;;
+    esac
+
+    AUR_HELPER=""
+    if [[ "$PKG_MGR" == "pacman" ]]; then
+        if command -v yay >/dev/null 2>&1; then
+            AUR_HELPER="yay"
+        elif command -v paru >/dev/null 2>&1; then
+            AUR_HELPER="paru"
+        fi
+    fi
+}
+
+# Ayrıcalık gerektiren komutları çalıştır (root / sudo / su)
+run_privileged() {
+    if [[ $EUID -eq 0 ]]; then
+        "$@"
+    elif command -v sudo >/dev/null 2>&1; then
+        sudo "$@"
+    elif command -v su >/dev/null 2>&1 && [[ $# -gt 0 ]]; then
+        su -c "$(printf '%q ' "$@")"
+    else
+        print_error "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Ayrıcalıklı işlem için root/sudo gerekiyor"; else echo "Root/sudo required for privileged operation"; fi)"
+        return 1
+    fi
+}
+
+# Gerekli komutun varlığını kontrol et
+need_cmd() {
+    if command -v "$1" >/dev/null 2>&1; then
+        return 0
+    fi
+    print_error "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "'$1' bulunamadı. Lütfen $1 yükleyin."; else echo "'$1' not found. Please install $1."; fi)"
+    return 1
+}
+
+# --- Paket yöneticisi soyutlaması ---------------------------------
+
+pkg_update() {
+    case "$PKG_MGR" in
+        pacman) run_privileged pacman -Syu ;;
+        apt)    run_privileged apt-get update && run_privileged apt-get dist-upgrade -y ;;
+        dnf)    run_privileged dnf upgrade -y ;;
+        zypper) run_privileged zypper refresh && run_privileged zypper update -y ;;
+        *)
+            print_error "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Paket yöneticiniz desteklenmiyor"; else echo "Unsupported package manager"; fi)"
+            return 1 ;;
+    esac
+}
+
+pkg_search() {
+    case "$PKG_MGR" in
+        pacman) pacman -Ss -- "$1" ;;
+        apt)    apt-cache search "$1" ;;
+        dnf)    dnf search "$1" ;;
+        zypper) zypper search "$1" ;;
+        *)
+            print_error "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Paket yöneticiniz desteklenmiyor"; else echo "Unsupported package manager"; fi)"
+            return 1 ;;
+    esac
+}
+
+pkg_install() {
+    case "$PKG_MGR" in
+        pacman) run_privileged pacman -S -- "$1" ;;
+        apt)    run_privileged apt-get install -y -- "$1" ;;
+        dnf)    run_privileged dnf install -y -- "$1" ;;
+        zypper) run_privileged zypper install -y -- "$1" ;;
+        *)
+            print_error "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Paket yöneticiniz desteklenmiyor"; else echo "Unsupported package manager"; fi)"
+            return 1 ;;
+    esac
+}
+
+pkg_remove() {
+    case "$PKG_MGR" in
+        pacman) run_privileged pacman -Rns -- "$1" ;;
+        apt)    run_privileged apt-get purge -y -- "$1" ;;
+        dnf)    run_privileged dnf remove -y -- "$1" ;;
+        zypper) run_privileged zypper remove -y -- "$1" ;;
+        *)
+            print_error "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Paket yöneticiniz desteklenmiyor"; else echo "Unsupported package manager"; fi)"
+            return 1 ;;
+    esac
+}
+
+pkg_list() {
+    case "$PKG_MGR" in
+        pacman) pacman -Qq 2>/dev/null ;;
+        apt)    dpkg-query -W -f='${Package}\n' 2>/dev/null ;;
+        dnf)    rpm -qa --qf '%{NAME}\n' 2>/dev/null ;;
+        zypper) zypper packages --installed-only 2>/dev/null | awk 'NR>4 {if ($5 !~ /^[+|]/ && $5 != "") print $5}' ;;
+        *)      return 1 ;;
+    esac
+}
+
+pkg_info() {
+    case "$PKG_MGR" in
+        pacman) pacman -Qi -- "$1" 2>/dev/null || pacman -Si -- "$1" ;;
+        apt)    apt-cache show "$1" ;;
+        dnf)    dnf info "$1" ;;
+        zypper) zypper info "$1" ;;
+        *)
+            print_error "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Paket yöneticiniz desteklenmiyor"; else echo "Unsupported package manager"; fi)"
+            return 1 ;;
+    esac
+}
+
+pkg_clean_cache() {
+    case "$PKG_MGR" in
+        pacman) run_privileged pacman -Sc ;;
+        apt)    run_privileged apt-get clean && run_privileged apt-get autoclean ;;
+        dnf)    run_privileged dnf clean all ;;
+        zypper) run_privileged zypper clean ;;
+        *)
+            print_error "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Paket yöneticiniz desteklenmiyor"; else echo "Unsupported package manager"; fi)"
+            return 1 ;;
+    esac
+}
+
+# Kullanılmayan (orphan) paketleri listele
+pkg_orphans() {
+    case "$PKG_MGR" in
+        pacman) pacman -Qdtq 2>/dev/null ;;
+        apt)
+            if command -v deborphan >/dev/null 2>&1; then
+                deborphan 2>/dev/null
+            else
+                apt-get --simulate autoremove 2>/dev/null | grep '^Remv' | awk '{print $2}'
+            fi ;;
+        dnf)    dnf repoquery --extras 2>/dev/null | sed 's/^[^:]*: *//;s/^[0-9.-]*-[a-zA-Z0-9._]*//' ;;
+        *)      return 1 ;;
+    esac
+}
+
+# Kullanılmayan paketleri kaldır
+pkg_remove_orphans() {
+    local orphans=()
+    local p
+    while IFS= read -r p; do
+        [[ -n "$p" ]] && orphans+=("$p")
+    done < <(pkg_orphans)
+
+    if ((${#orphans[@]} == 0)); then
+        print_info "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Kaldırılacak kullanılmayan paket bulunamadı"; else echo "No orphaned packages to remove"; fi)"
+        return 0
+    fi
+
+    case "$PKG_MGR" in
+        pacman) run_privileged pacman -Rns -- "${orphans[@]}" ;;
+        apt)    run_privileged apt-get autoremove -y ;;
+        dnf)    run_privileged dnf autoremove -y ;;
+        *)
+            print_warning "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Bu dağıtımda orphan temizliği desteklenmiyor"; else echo "Orphan cleanup not supported on this distro"; fi)"
+            return 1 ;;
+    esac
+}
+
+# Bekleyen güncelleme sayısı (yerel, çevrimdışı liste kullanır)
+pkg_updates_count() {
+    case "$PKG_MGR" in
+        pacman) pacman -Qu 2>/dev/null | wc -l ;;
+        apt)    apt list --upgradable 2>/dev/null | grep -c '^[^L]' || true ;;
+        dnf)    dnf -q check-update 2>/dev/null | grep -cv '^$' || true ;;
+        *)      echo "0" ;;
+    esac
+}
+
+# --- Servis yöneticisi soyutlaması --------------------------------
+
+svc_has_systemd() { command -v systemctl >/dev/null 2>&1; }
+
+svc_start() {
+    if svc_has_systemd; then run_privileged systemctl start -- "$1"; else run_privileged service "$1" start; fi
+}
+svc_stop() {
+    if svc_has_systemd; then run_privileged systemctl stop -- "$1"; else run_privileged service "$1" stop; fi
+}
+svc_restart() {
+    if svc_has_systemd; then run_privileged systemctl restart -- "$1"; else run_privileged service "$1" restart; fi
+}
+svc_status() {
+    if svc_has_systemd; then systemctl status "$1"; else service "$1" status; fi
+}
+svc_list() {
+    if svc_has_systemd; then systemctl list-unit-files --type=service; else service --status-all; fi
 }
 
 # Logo ve Banner Fonksiyonu
@@ -228,6 +445,9 @@ log_action() {
 cmd_system_info() {
     show_banner
     print_header "${LANG_STRINGS[SYSTEM_INFO]} ${ICONS[MONITOR]}"
+    
+    echo -e "${COLORS[BOLD]}${ICONS[GEAR]} Distro: ${COLORS[YELLOW]}${DISTRO_NAME}${COLORS[RESET]}"
+    [[ -n "$PKG_MGR" && "$PKG_MGR" != "unknown" ]] && echo -e "${COLORS[BOLD]}${ICONS[PACKAGE]} $(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Paket Yöneticisi:"; else echo "Package Manager:"; fi) ${COLORS[YELLOW]}${PKG_MGR}${COLORS[RESET]}"
     
     # Temel sistem bilgileri
     echo -e "${COLORS[BOLD]}${ICONS[GEAR]} $(if [[ "$SUCU_LANG" == "tr" ]]; then echo "İşletim Sistemi:"; else echo "Operating System:"; fi)${COLORS[RESET]}"
@@ -312,7 +532,9 @@ cmd_system_monitor() {
             ;;
         2)
             if command -v iotop &>/dev/null; then
-                sudo iotop
+                run_privileged iotop
+            elif command -v iotop-c &>/dev/null; then
+                run_privileged iotop-c
             else
                 print_error "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "iotop yüklü değil"; else echo "iotop not installed"; fi)"
             fi
@@ -327,8 +549,12 @@ cmd_system_monitor() {
         4)
             if command -v btop &>/dev/null; then
                 btop
+            elif command -v htop &>/dev/null; then
+                htop
+            elif command -v top &>/dev/null; then
+                top
             else
-                print_error "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "btop yüklü değil"; else echo "btop not installed"; fi)"
+                print_error "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "btop/htop yüklü değil"; else echo "btop/htop not installed"; fi)"
             fi
             ;;
         *) print_error "${LANG_STRINGS[INVALID_CHOICE]}" ;;
@@ -369,7 +595,7 @@ cmd_system_update() {
         print_info "Checking for system updates..."
     fi
     
-    if sudo pacman -Syu; then
+    if pkg_update; then
         print_success "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Sistem başarıyla güncellendi"; else echo "System updated successfully"; fi)"
     else
         print_error "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Güncelleme sırasında hata oluştu"; else echo "Error during update"; fi)"
@@ -420,21 +646,23 @@ cmd_system_clean() {
     
     case $choice in
         1)
-            sudo pacman -Sc
-            print_success "${LANG_STRINGS[CLEAN_CACHE]}"
+            if pkg_clean_cache; then
+                print_success "${LANG_STRINGS[CLEAN_CACHE]}"
+            fi
             ;;
         2)
-            sudo pacman -Rns $(pacman -Qdtq)
-            print_success "${LANG_STRINGS[REMOVE_UNUSED]}"
+            if pkg_remove_orphans; then
+                print_success "${LANG_STRINGS[REMOVE_UNUSED]}"
+            fi
             ;;
         3)
-            sudo pacman -Rns $(pacman -Qqtd)
-            print_success "${LANG_STRINGS[CLEAN_ORPHANS]}"
+            if pkg_remove_orphans; then
+                print_success "${LANG_STRINGS[CLEAN_ORPHANS]}"
+            fi
             ;;
         4)
-            sudo pacman -Sc
-            sudo pacman -Rns $(pacman -Qdtq)
-            sudo pacman -Rns $(pacman -Qqtd)
+            pkg_clean_cache
+            pkg_remove_orphans
             print_success "${LANG_STRINGS[ALL_CLEANED]}"
             ;;
         *) print_error "${LANG_STRINGS[INVALID_CHOICE]}" ;;
@@ -468,13 +696,15 @@ cmd_user_management() {
     case $choice in
         1)
             read -p "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Kullanıcı adı: "; else echo "Username: "; fi)" username
-            sudo useradd -m "$username"
-            print_success "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Kullanıcı eklendi: $username"; else echo "User added: $username"; fi)"
+            if run_privileged useradd -m "$username"; then
+                print_success "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Kullanıcı eklendi: $username"; else echo "User added: $username"; fi)"
+            fi
             ;;
         2)
             read -p "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Silinecek kullanıcı adı: "; else echo "Username to remove: "; fi)" username
-            sudo userdel -r "$username"
-            print_success "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Kullanıcı silindi: $username"; else echo "User removed: $username"; fi)"
+            if run_privileged userdel -r "$username"; then
+                print_success "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Kullanıcı silindi: $username"; else echo "User removed: $username"; fi)"
+            fi
             ;;
         3)
             cut -d: -f1 /etc/passwd | sort
@@ -520,25 +750,28 @@ cmd_service_management() {
     case $choice in
         1)
             read -p "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Başlatılacak servis adı: "; else echo "Service name to start: "; fi)" service
-            sudo systemctl start "$service"
-            print_success "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Servis başlatıldı: $service"; else echo "Service started: $service"; fi)"
+            if svc_start "$service"; then
+                print_success "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Servis başlatıldı: $service"; else echo "Service started: $service"; fi)"
+            fi
             ;;
         2)
             read -p "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Durdurulacak servis adı: "; else echo "Service name to stop: "; fi)" service
-            sudo systemctl stop "$service"
-            print_success "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Servis durduruldu: $service"; else echo "Service stopped: $service"; fi)"
+            if svc_stop "$service"; then
+                print_success "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Servis durduruldu: $service"; else echo "Service stopped: $service"; fi)"
+            fi
             ;;
         3)
             read -p "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Yeniden başlatılacak servis adı: "; else echo "Service name to restart: "; fi)" service
-            sudo systemctl restart "$service"
-            print_success "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Servis yeniden başlatıldı: $service"; else echo "Service restarted: $service"; fi)"
+            if svc_restart "$service"; then
+                print_success "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Servis yeniden başlatıldı: $service"; else echo "Service restarted: $service"; fi)"
+            fi
             ;;
         4)
             read -p "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Durumu gösterilecek servis adı: "; else echo "Service name to check: "; fi)" service
-            systemctl status "$service"
+            svc_status "$service"
             ;;
         5)
-            systemctl list-unit-files --type=service
+            svc_list
             ;;
         *) print_error "${LANG_STRINGS[INVALID_CHOICE]}" ;;
     esac
@@ -595,11 +828,12 @@ cmd_system_doctor() {
     fi
     
     # Güncelleme kontrolü
-    local updates=$(pacman -Qu 2>/dev/null | wc -l)
-    if [[ $updates -gt 50 ]]; then
+    local updates
+    updates=$(pkg_updates_count)
+    if [[ "$updates" =~ ^[0-9]+$ ]] && (( updates > 50 )); then
         print_warning "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "$updates güncelleme mevcut (yüksek)"; else echo "$updates updates available (high)"; fi)"
         ((issues++))
-    elif [[ $updates -gt 0 ]]; then
+    elif [[ "$updates" =~ ^[0-9]+$ ]] && (( updates > 0 )); then
         print_info "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "$updates güncelleme mevcut"; else echo "$updates updates available"; fi)"
     else
         print_success "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Sistem güncel"; else echo "System up to date"; fi)"
@@ -647,29 +881,31 @@ cmd_package_management() {
     case $choice in
         1)
             read -p "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Aranacak paket: "; else echo "Package to search: "; fi)" package
-            pacman -Ss "$package"
+            pkg_search "$package"
             ;;
         2)
             read -p "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Yüklenecek paket: "; else echo "Package to install: "; fi)" package
-            sudo pacman -S "$package"
+            pkg_install "$package"
             ;;
         3)
             read -p "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Kaldırılacak paket: "; else echo "Package to remove: "; fi)" package
-            sudo pacman -Rs "$package"
+            pkg_remove "$package"
             ;;
         4)
-            pacman -Q | less
+            pkg_list | less
             ;;
         5)
             read -p "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Bilgisi gösterilecek paket: "; else echo "Package for info: "; fi)" package
-            pacman -Qi "$package" 2>/dev/null || pacman -Si "$package"
+            pkg_info "$package"
             ;;
         6)
-            if command -v yay >/dev/null 2>&1; then
+            if [[ "$PKG_MGR" == "pacman" && -n "$AUR_HELPER" ]]; then
                 read -p "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "AUR'da aranacak paket: "; else echo "Package to search in AUR: "; fi)" package
-                yay -Ss "$package"
+                "$AUR_HELPER" -Ss -- "$package"
+            elif [[ "$PKG_MGR" == "pacman" ]]; then
+                print_error "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "AUR helper (yay/paru) yüklü değil"; else echo "AUR helper (yay/paru) not installed"; fi)"
             else
-                print_error "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "AUR helper (yay) yüklü değil"; else echo "AUR helper (yay) not installed"; fi)"
+                print_warning "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "AUR yalnızca Arch tabanlı sistemlerde desteklenir"; else echo "AUR is only supported on Arch-based systems"; fi)"
             fi
             ;;
         *) print_error "${LANG_STRINGS[INVALID_CHOICE]}" ;;
@@ -824,11 +1060,13 @@ cmd_security_check() {
         fi
     fi
     
-    # Otomatik güncellemeler
-    if systemctl is-enabled --quiet archlinux-keyring-wkd-sync; then
-        print_success "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Anahtar güncelleme servisi aktif"; else echo "Key update service active"; fi)"
-    else
-        print_warning "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Anahtar güncelleme servisi devre dışı"; else echo "Key update service inactive"; fi)"
+    # Otomatik güncellemeler / anahtar servisi (Arch'a özgü)
+    if [[ "$PKG_MGR" == "pacman" ]]; then
+        if systemctl is-enabled --quiet archlinux-keyring-wkd-sync 2>/dev/null; then
+            print_success "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Anahtar güncelleme servisi aktif"; else echo "Key update service active"; fi)"
+        else
+            print_warning "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Anahtar güncelleme servisi devre dışı"; else echo "Key update service inactive"; fi)"
+        fi
     fi
     
     log_action "Security check performed"
@@ -888,6 +1126,7 @@ cmd_help() {
 # Ana fonksiyon
 main() {
     load_config "$@"
+    detect_distro
     
     # Komut kontrolü
     case "$1" in
