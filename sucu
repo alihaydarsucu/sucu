@@ -121,7 +121,7 @@ load_language() {
 }
 
 # Yapılandırma
-SUCU_VERSION="0.3"
+SUCU_VERSION="0.4"
 SUCU_CONFIG_DIR="$HOME/.config/sucu"
 SUCU_LOG_FILE="$SUCU_CONFIG_DIR/sucu.log"
 SUCU_CONFIG_FILE="$SUCU_CONFIG_DIR/config"

@@ -1,6 +1,6 @@
 # Maintainer: Ali Haydar Sucu <alihaydarsucu@gmail.com>
 pkgname=sucu
-pkgver=0.3.0
+pkgver=0.4.0
 pkgrel=1
 pkgdesc="A command-line assistant for Linux beginners (Arch, Debian/Ubuntu, Fedora, openSUSE)"
 arch=('any')

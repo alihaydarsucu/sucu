@@ -1,6 +1,6 @@
 pkgbase = sucu
 	pkgdesc = A command-line assistant for Linux beginners (Arch, Debian/Ubuntu, Fedora, openSUSE)
-	pkgver = 0.3.0
+	pkgver = 0.4.0
 	pkgrel = 1
 	url = https://github.com/alihaydarsucu/sucu
 	arch = any

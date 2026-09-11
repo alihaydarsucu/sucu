@@ -1,0 +1,120 @@
+.Dd September 11, 2026
+.Dt SUCU 1
+.Os Linux
+.Sh NAME
+.Nm sucu
+.Nd command-line system management assistant for Linux beginners
+.Sh SYNOPSIS
+.Nm
+.Op Fl tr
+.Op Fl lang Ar en|tr
+.Op Fl h | Fl help
+.Op Fl v | Fl version
+.Nm
+.Ar command
+.Op options
+.Sh DESCRIPTION
+.Nm
+is a CLI assistant that simplifies everyday administrative tasks on
+Arch Linux, Debian/Ubuntu, Fedora and openSUSE. The package manager is
+detected automatically from
+.Pa /etc/os-release .
+You can run it interactively or with a direct subcommand.
+.Sh OPTIONS
+.Bl -tag -width Ds
+.It Fl tr
+Use the Turkish interface.
+.It Fl lang Ar language
+Force interface language:
+.Ar en
+(English, default) or
+.Ar tr
+(Turkish). A Turkish command alias (e.g.
+.Sy paket-yonetimi )
+also switches the interface to Turkish unless the language was set
+explicitly.
+.It Fl h , Fl help
+Show the full command list.
+.It Fl v , Fl version
+Print the version and exit.
+.El
+.Sh COMMANDS
+The English and Turkish aliases are equivalent.
+.Bl -tag -width Ds
+.It Ic system-info Sy / Ic sistem-bilgisi
+Show distribution, package manager, CPU, RAM, disk and temperature.
+.It Ic monitor Sy / Ic sistem-izle
+Launch a live monitoring interface (btop, htop or top; iotop-c for I/O;
+nload for network).
+.It Ic netinfo Sy / Ic ag-bilgisi
+Show IP addresses, connectivity and interface stats.
+.It Ic update Sy / Ic sistem-guncelle
+Update the system with the detected package manager.
+.It Ic diskinfo Sy / Ic disk-bilgisi
+Show disk usage for mounted filesystems.
+.It Ic clean Sy / Ic sistem-temizle
+Clean package cache, logs and orphaned packages.
+.It Ic usermgmt Sy / Ic kullanici-yonetimi
+Add, remove, lock or list users.
+.It Ic servicemgmt Sy / Ic servis-yonetimi
+Start, stop, enable or disable systemd units.
+.It Ic doctor Sy / Ic sistem-doktoru
+Diagnose disk space, RAM, failed services, pending updates, load
+average, swap, inode usage and uptime.
+.It Ic pkg Sy / Ic paket-yonetimi
+Search, install or remove packages; per-distro commands are used.
+.It Ic tutorial Sy / Ic ogretici
+Interactive lessons for Linux beginners.
+.It Ic security Sy / Ic guvenlik-kontrol
+Check SSH root login, firewall status and passwordless sudo.
+.It Ic backup Sy / Ic yedekle Op directory
+Snapshot the installed package list and SUCU configuration into a
+directory (default:
+.Pa ~/sucu-backup-YYYYMMDD-HHMMSS ) .
+.It Ic restore Sy / Ic geri-yukle directory
+Re-install the packages recorded in a backup (asks for confirmation,
+requires sudo).
+.It Ic update-check Sy / Ic guncelleme-kontrol
+Check for a new SUCU release immediately (auto-check runs at most once
+every 7 days when enabled).
+.El
+.Sh CONFIGURATION
+The default configuration file is created on first run at
+.Pa ${XDG_CONFIG_HOME:-~/.config}/sucu/sucu.conf .
+The following variables are honored:
+.Bl -tag -width Ds
+.It Va SUCU_DEFAULT_LANG
+Default interface language:
+.Sy en
+or
+.Sy tr .
+.It Va SUCU_AUTO_UPDATE_CHECK
+If
+.Sy true ,
+check for new releases on startup (requires curl or wget).
+.It Va SUCU_SHOW_TIPS
+Show a random usage tip on the help screen.
+.It Va SUCU_LOG_LEVEL
+Log verbosity:
+.Sy debug ,
+.Sy info
+or
+.Sy silent .
+.El
+.Sh FILES
+.Bl -tag -width Ds
+.It Pa ${XDG_CONFIG_HOME:-~/.config}/sucu/sucu.conf
+Configuration.
+.It Pa ${XDG_CONFIG_HOME:-~/.config}/sucu/sucu.log
+Action log; rotated at 512 KB (keeps
+.Pa .1
+and
+.Pa .2 ) .
+.El
+.Sh SEE ALSO
+.Sh AUTHORS
+Ali Haydar Sucu
+.Sh CAVEATS
+Commands that modify the system prompt for sudo when elevated
+privileges are required. This utility does not parse configuration
+values as shell commands.
