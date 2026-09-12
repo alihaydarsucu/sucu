@@ -3,6 +3,23 @@
 All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased] - 2026-09-12
+
+### Fixed
+- Tutorial lessons no longer print the expected command up front; it is shown
+  only as a hint on blank input or after a wrong attempt.
+- `Esc` and `q` now respond immediately at the `sucu-lab>` prompt (shared raw
+  line reader with backspace support) and `Esc` no longer marks the topic as
+  complete when the lesson is abandoned.
+- Remaining Turkish-only UI strings (lesson headers, step counters, live
+  dashboard gauges and status lines) are now translated in English mode.
+- `doctor` is back to a one-shot static report by default; the live dashboard
+  runs only with `doctor --live` (or `-l`) and falls back to the static report
+  when no terminal is available.
+- The live doctor title now shows the `SUCU` branding and a widely-supported
+  stethoscope glyph (`⚕`) instead of an emoji that many terminals fail to
+  render.
+
 ## [0.5.0] - 2026-09-12
 
 ### Added
