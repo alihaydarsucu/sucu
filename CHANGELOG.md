@@ -3,6 +3,33 @@
 All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.5.0] - 2026-09-12
+
+### Added
+- Menu help: every main-menu item now shows a short description; a `help`
+  option (16 / `h` / `help` / `yardim`) prints descriptions, the command list
+  and a quick-start block; `sucu help` works directly from the shell.
+- Unified keyboard grammar: `Enter`/`Esc`/`q`/`Ctrl+D`/`?` across the menu
+  gate, submenus and interactive flows; `?` shows the shortcut list, submenus
+  print a footer hint line, and `q` quits without discarding the output.
+- Confirmation prompts (safe default is no) before `update`, `clean 2/3` and
+  `restore`; `Esc` cancels interactive `read_safe` inputs and pkg retry loops.
+- Tutorial rework (A+B): a real sandbox under `~/.config/sucu/lab` with a
+  command guard (blocks system/admin commands, dangerous `rm` and fork-bomb
+  patterns), step-by-step guided lessons with self-checking and per-topic
+  progress tracking, plus a free playground (`0` / `d`) to experiment inside
+  the sandbox; non-interactive runs keep the previous static topic view.
+- `doctor --live`: an interactive TTY-gated live dashboard (CPU/RAM/swap/disk
+  gauges, load, pending updates, failed services, process count, top
+  processes and live network throughput) with `q`/`r`/`p`/`+/-`/`s`/`?` keys;
+  non-TTY runs still print the one-shot health report.
+
+### Fixed
+- Pressing a key after a menu command no longer clears its output and drops
+  the user back at the main menu; output is kept until the user chooses to
+  leave.
+- `.SRCINFO` `pkgver` line kept aligned with the AUR metadata format.
+
 ## [0.4.0] - 2026-09-11
 
 ### Added

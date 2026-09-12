@@ -15,8 +15,8 @@
 - 🧹 **System Maintenance**: Clean orphan packages, cache, and logs with ease.
 - 👤 **User and Group Management**: Add, remove, and modify users interactively.
 - 🔐 **Security & Permissions**: Inspect user rights, SSH config, firewalls, and sudoers.
-- 📚 **Interactive Tutorials**: Learn basic Linux commands and system structure from inside the CLI.
-- 🩺 **System Doctor**: Diagnose common issues and get actionable suggestions.
+- 📚 **Interactive Tutorials**: Learn basic Linux commands and system structure from inside the CLI — step-by-step lessons run in a guarded sandbox (`~/.config/sucu/lab`) with progress tracking, plus a free playground to experiment safely.
+- 🩺 **System Doctor**: Diagnose common issues in a one-shot report or an interactive live dashboard (`q`/`r`/`p`/`+`/`-`/`s`/`?` keys) showing CPU, RAM, swap, disk, updates and network in real time.
 
 ## ❓ Why sucu ?
 
