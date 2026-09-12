@@ -1,7 +1,7 @@
 #!/bin/bash
 # shellcheck disable=SC1090
 # SUCU - Sistem Yönetim Aracı
-# Versiyon: 0.3
+# Versiyon: 0.4
 # Arch, Debian/Ubuntu, Fedora/RHEL ve openSUSE tabanlı sistemleri destekler
 
 # Renkler ve Stil Tanımları
@@ -40,6 +40,7 @@ declare -A ICONS=(
     [PACKAGE]='📦'
     [TUTORIAL]='📚'
     [SECURITY]='🔒'
+    [MENU]='🏠'
 )
 
 # Dil sistemi
@@ -78,9 +79,19 @@ load_language() {
                 [CLEAN_ORPHANS]="Dağıtılmış paketler temizlendi"
                 [ALL_CLEANED]="Tüm temizlik işlemleri tamamlandı"
                 [TEMPERATURE]="Sıcaklık"
-                [BACKUP_LABEL]="Yedekleme"
-                [RESTORE_LABEL]="Geri yükleme"
-                [UPDATE_CHECK_LABEL]="Güncelleme kontrolü"
+                [BACKUP]="Yedekleme"
+                [RESTORE]="Geri yükleme"
+                [UPDATE_CHECK]="Güncelleme kontrolü"
+                [BACKUP_LABEL]="YEDEKLEME"
+                [RESTORE_LABEL]="GERİ YÜKLEME"
+                [UPDATE_CHECK_LABEL]="GÜNCELLEME KONTROLÜ"
+                [MAIN_MENU]="ANA MENÜ"
+                [MENU_PROMPT]="Seçiminiz (0-16): "
+                [QUIT]="Çıkış"
+                [GOODBYE]="Görüşürüz!"
+                [PKG_INSTALLED]="Paket yüklendi"
+                [PKG_REMOVED]="Paket kaldırıldı"
+                [RESTORE_DONE]="Paketler geri yüklendi"
             )
             ;;
         "en"|*)
@@ -112,9 +123,19 @@ load_language() {
                 [CLEAN_ORPHANS]="Orphaned packages cleaned"
                 [ALL_CLEANED]="All cleaning operations completed"
                 [TEMPERATURE]="Temperature"
-                [BACKUP_LABEL]="Backup"
-                [RESTORE_LABEL]="Restore"
-                [UPDATE_CHECK_LABEL]="Update check"
+                [BACKUP]="Backup"
+                [RESTORE]="Restore"
+                [UPDATE_CHECK]="Update check"
+                [BACKUP_LABEL]="BACKUP"
+                [RESTORE_LABEL]="RESTORE"
+                [UPDATE_CHECK_LABEL]="UPDATE CHECK"
+                [MAIN_MENU]="MAIN MENU"
+                [MENU_PROMPT]="Your choice (0-16): "
+                [QUIT]="Quit"
+                [GOODBYE]="Goodbye!"
+                [PKG_INSTALLED]="Package installed"
+                [PKG_REMOVED]="Package removed"
+                [RESTORE_DONE]="Packages restored"
             )
             ;;
     esac
@@ -333,10 +354,75 @@ pkg_list() {
     esac
 }
 
+# apt paket bilgisini derlenmiş, okunabilir biçimde göster
+apt_show_info() {
+    local pkg="$1"
+    local inst cand v block
+    inst=$(dpkg-query -W -f='${Version}' -- "$pkg" 2>/dev/null)
+    cand=$(apt-cache policy "$pkg" 2>/dev/null | awk -F': ' '/^[[:space:]]*Candidate:/{print $2; exit}')
+    v="${cand:-$inst}"
+    [[ -z "$v" ]] && v="$pkg"
+    
+    block=$(apt-cache show "$pkg" 2>/dev/null | awk -v v="$v" '
+        BEGIN { RS="" }
+        $0 ~ "(^|\n)Version: " v "(\n|$)" { print; exit }
+    ')
+    
+    if [[ -z "$block" ]]; then
+        print_error "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Paket hakkında bilgi bulunamadı: $pkg"; else echo "No information found for package: $pkg"; fi)"
+        return 1
+    fi
+    
+    fld() { printf '%b' "$block" | awk -v k="$1" '
+        index($0, k ":") == 1 { line=$0; sub(/^[^:]*:[[:space:]]*/, "", line); print line; exit }
+    '; }
+    
+    local LAPkg LVer LInst LMimari LOncelik LBolum LBoyut LWeb LAcikla LNotInst
+    if [[ "$SUCU_LANG" == "tr" ]]; then
+        LAPkg="Paket"; LVer="Sürüm"; LInst="Yüklü sürüm"; LMimari="Mimari"
+        LOncelik="Öncelik"; LBolum="Bölüm"; LBoyut="Boyut"; LWeb="Web sitesi"
+        LAcikla="Açıklama"; LNotInst="yüklü değil"
+    else
+        LAPkg="Package"; LVer="Version"; LInst="Installed"; LMimari="Architecture"
+        LOncelik="Priority"; LBolum="Section"; LBoyut="Size"; LWeb="Homepage"
+        LAcikla="Description"; LNotInst="not installed"
+    fi
+    
+    local arch prio section size homepage desc installed
+    arch=$(fld "Architecture")
+    prio=$(fld "Priority")
+    section=$(fld "Section")
+    size=$(fld "Installed-Size")
+    homepage=$(fld "Homepage")
+    installed="$inst"
+    [[ -z "$installed" ]] && installed="— ($LNotInst)"
+    desc=$(printf '%b' "$block" | awk '
+        /^Description-en:/ { hit=1; sub(/^Description-en:[[:space:]]*/, ""); print; next }
+        hit && /^[[:space:]]/ { print }
+        hit && !/^[[:space:]]/ { exit }
+    ')
+    if [[ -n "$size" ]] && [[ "$size" =~ ^[0-9]+$ ]]; then
+        size=$(awk -v s="$size" 'BEGIN { printf "%.1f MB", s/1024 }')
+    fi
+    
+    echo -e "${COLORS[BOLD]}${ICONS[PACKAGE]} ${LAPkg}: ${COLORS[YELLOW]}$pkg${COLORS[RESET]}"
+    printf '  %-12s : %s\n' "$LVer" "${cand:-$v}"
+    printf '  %-12s : %s\n' "$LInst" "$installed"
+    [[ -n "$arch" ]]     && printf '  %-12s : %s\n' "$LMimari" "$arch"
+    [[ -n "$prio" ]]     && printf '  %-12s : %s\n' "$LOncelik" "$prio"
+    [[ -n "$section" ]]  && printf '  %-12s : %s\n' "$LBolum" "$section"
+    [[ -n "$size" ]]     && printf '  %-12s : %s\n' "$LBoyut" "$size"
+    [[ -n "$homepage" ]] && printf '  %-12s : %s\n' "$LWeb" "$homepage"
+    if [[ -n "$desc" ]]; then
+        printf '  %-12s : %s\n' "$LAcikla" "$(printf '%s' "$desc" | head -1)"
+        printf '%s\n' "$desc" | tail -n +2 | sed 's/^/               : /'
+    fi
+}
+
 pkg_info() {
     case "$PKG_MGR" in
         pacman) pacman -Qi -- "$1" 2>/dev/null || pacman -Si -- "$1" ;;
-        apt)    apt-cache show "$1" ;;
+        apt)    apt_show_info "$1" ;;
         dnf)    dnf info "$1" ;;
         zypper) zypper info "$1" ;;
         *)
@@ -435,7 +521,9 @@ svc_list() {
 
 # Logo ve Banner Fonksiyonu
 show_banner() {
-    clear
+    if [[ -t 1 ]]; then
+        clear
+    fi
     echo -e "${COLORS[CYAN]}${COLORS[BOLD]}"
     cat << 'EOF'
  ____  _   _  ____ _   _ 
@@ -518,7 +606,11 @@ cmd_system_info() {
     # Temel sistem bilgileri
     echo -e "${COLORS[BOLD]}${ICONS[GEAR]} $(if [[ "$SUCU_LANG" == "tr" ]]; then echo "İşletim Sistemi:"; else echo "Operating System:"; fi)${COLORS[RESET]}"
     if command -v neofetch >/dev/null 2>&1; then
-        neofetch --disable packages
+        if [[ -t 1 ]]; then
+            neofetch --disable packages
+        else
+            neofetch --stdout --disable packages
+        fi
     else
         hostnamectl
     fi
@@ -778,13 +870,25 @@ cmd_user_management() {
             fi
             ;;
         3)
-            cut -d: -f1 /etc/passwd | sort
+            local sys_accounts
+            sys_accounts=$(awk -F: '$3 < 1000 || $3 >= 65534' /etc/passwd | wc -l)
+            if [[ "$SUCU_LANG" == "tr" ]]; then
+                echo -e "${COLORS[BOLD]}Kullanıcılar:${COLORS[RESET]}"
+            else
+                echo -e "${COLORS[BOLD]}Users:${COLORS[RESET]}"
+            fi
+            awk -F: '$3 >= 1000 && $3 < 65534 {print $1}' /etc/passwd | sort
+            if [[ "$SUCU_LANG" == "tr" ]]; then
+                echo -e "\n${COLORS[DIM]}($sys_accounts sistem hesabı gizlendi)${COLORS[RESET]}"
+            else
+                echo -e "\n${COLORS[DIM]}($sys_accounts system accounts hidden)${COLORS[RESET]}"
+            fi
             ;;
         4)
             if [[ "$SUCU_LANG" == "tr" ]]; then
-                echo -e "\nMevcut gruplar:"
+                echo -e "Mevcut gruplar:"
             else
-                echo -e "\nAvailable groups:"
+                echo -e "Available groups:"
             fi
             cut -d: -f1 /etc/group | sort
             ;;
@@ -875,25 +979,25 @@ cmd_system_doctor() {
     local disk_usage
     disk_usage=$(df / | tail -1 | awk '{print $5}' | sed 's/%//')
     if [[ $disk_usage -gt 90 ]]; then
-        print_error "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Disk alanı kritik seviyede: %$disk_usage"; else echo "Disk space critical: %$disk_usage"; fi)"
+        print_error "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Disk alanı kritik seviyede: ${disk_usage}%"; else echo "Disk space critical: ${disk_usage}%"; fi)"
         ((issues++))
     elif [[ $disk_usage -gt 80 ]]; then
-        print_warning "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Disk alanı düşük: %$disk_usage"; else echo "Low disk space: %$disk_usage"; fi)"
+        print_warning "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Disk alanı düşük: ${disk_usage}%"; else echo "Low disk space: ${disk_usage}%"; fi)"
         ((issues++))
     else
-        print_success "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Disk alanı: %$disk_usage"; else echo "Disk space: %$disk_usage"; fi)"
+        print_success "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Disk alanı: ${disk_usage}%"; else echo "Disk space: ${disk_usage}%"; fi)"
     fi
     
     # RAM kullanımı kontrolü
     local mem_usage
     mem_usage=$(free | grep Mem | awk '{printf("%.0f", $3/$2 * 100.0)}')
     if [[ $mem_usage -gt 90 ]]; then
-        print_error "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "RAM kullanımı yüksek: %$mem_usage"; else echo "High RAM usage: %$mem_usage"; fi)"
+        print_error "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "RAM kullanımı yüksek: ${mem_usage}%"; else echo "High RAM usage: ${mem_usage}%"; fi)"
         ((issues++))
     elif [[ $mem_usage -gt 80 ]]; then
-        print_warning "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "RAM kullanımı: %$mem_usage"; else echo "RAM usage: %$mem_usage"; fi)"
+        print_warning "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "RAM kullanımı: ${mem_usage}%"; else echo "RAM usage: ${mem_usage}%"; fi)"
     else
-        print_success "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "RAM kullanımı: %$mem_usage"; else echo "RAM usage: %$mem_usage"; fi)"
+        print_success "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "RAM kullanımı: ${mem_usage}%"; else echo "RAM usage: ${mem_usage}%"; fi)"
     fi
     
     # Başarısız servisler
@@ -936,7 +1040,7 @@ cmd_system_doctor() {
     local swap_total swap_used
     read -r _ swap_total swap_used _ < <(free -k | awk '/Swap/')
     if (( swap_total > 0 )) && (( swap_used > swap_total / 2 )); then
-        print_warning "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Swap kullanımı yüksek: %$(( swap_used * 100 / swap_total ))"; else echo "High swap usage: %$(( swap_used * 100 / swap_total ))"; fi)"
+        print_warning "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Swap kullanımı yüksek: $(( swap_used * 100 / swap_total ))%"; else echo "High swap usage: $(( swap_used * 100 / swap_total ))%"; fi)"
         ((issues++))
     elif (( swap_total > 0 )); then
         print_success "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Swap kullanımı: $(( swap_used * 100 / swap_total ))%"; else echo "Swap usage: $(( swap_used * 100 / swap_total ))%"; fi)"
@@ -946,10 +1050,10 @@ cmd_system_doctor() {
     local inode_usage
     inode_usage=$(df -i / | awk 'NR==2 {print $5}' | sed 's/%//')
     if [[ $inode_usage =~ ^[0-9]+$ ]] && (( inode_usage > 90 )); then
-        print_warning "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Disk inode kullanımı yüksek: %$inode_usage"; else echo "High disk inode usage: %$inode_usage"; fi)"
+        print_warning "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Disk inode kullanımı yüksek: ${inode_usage}%"; else echo "High disk inode usage: ${inode_usage}%"; fi)"
         ((issues++))
     elif [[ $inode_usage =~ ^[0-9]+$ ]]; then
-        print_success "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Disk inode kullanımı: %$inode_usage"; else echo "Disk inode usage: %$inode_usage"; fi)"
+        print_success "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Disk inode kullanımı: ${inode_usage}%"; else echo "Disk inode usage: ${inode_usage}%"; fi)"
     fi
     
     # Son açılış süresi kontrolü
@@ -983,7 +1087,7 @@ cmd_package_management() {
     show_banner
     print_header "${LANG_STRINGS[PACKAGE_MGMT]} ${ICONS[PACKAGE]}"
     
-    local choice="" package=""
+    local choice="" package="" search_results="" aur_results=""
     
     if [[ "$SUCU_LANG" == "tr" ]]; then
         echo -e "${COLORS[CYAN]}Paket yönetimi seçenekleri:${COLORS[RESET]}"
@@ -1008,33 +1112,65 @@ cmd_package_management() {
     
     case $choice in
         1)
-            if read_safe package "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Aranacak paket: "; else echo "Package to search: "; fi)"; then
-                pkg_search "$package"
-            fi
+            while :; do
+                read -r -p "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Aranacak paket (boş: iptal): "; else echo "Package to search (empty: cancel): "; fi)" package
+                [[ -z "$package" ]] && break
+                search_results=$(pkg_search "$package")
+                if [[ -z "$search_results" ]]; then
+                    print_error "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Sonuç bulunamadı: $package — başka bir ad deneyin veya boş bırakın"; else echo "No results found for: $package — try another name or leave empty to cancel"; fi)"
+                    continue
+                fi
+                printf '%s\n' "$search_results"
+                break
+            done
             ;;
         2)
-            if read_safe package "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Yüklenecek paket: "; else echo "Package to install: "; fi)"; then
-                pkg_install "$package"
-            fi
+            while :; do
+                read -r -p "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Yüklenecek paket (boş: iptal): "; else echo "Package to install (empty: cancel): "; fi)" package
+                [[ -z "$package" ]] && break
+                if pkg_install "$package"; then
+                    print_success "${LANG_STRINGS[PKG_INSTALLED]}: $package"
+                    break
+                fi
+            done
             ;;
         3)
-            if read_safe package "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Kaldırılacak paket: "; else echo "Package to remove: "; fi)"; then
-                pkg_remove "$package"
-            fi
+            while :; do
+                read -r -p "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Kaldırılacak paket (boş: iptal): "; else echo "Package to remove (empty: cancel): "; fi)" package
+                [[ -z "$package" ]] && break
+                if pkg_remove "$package"; then
+                    print_success "${LANG_STRINGS[PKG_REMOVED]}: $package"
+                    break
+                fi
+            done
             ;;
         4)
             pkg_list | less
             ;;
         5)
-            if read_safe package "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Bilgisi gösterilecek paket: "; else echo "Package for info: "; fi)"; then
-                pkg_info "$package"
-            fi
+            while :; do
+                read -r -p "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Bilgisi gösterilecek paket (boş: iptal): "; else echo "Package for info (empty: cancel): "; fi)" package
+                [[ -z "$package" ]] && break
+                if pkg_info "$package"; then
+                    break
+                else
+                    echo -e "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo 'Başka bir paket adı deneyebilir veya boş bırakıp iptal edebilirsiniz.'; else echo 'Try another package name or leave empty to cancel.'; fi)"
+                fi
+            done
             ;;
         6)
             if [[ "$PKG_MGR" == "pacman" && -n "$AUR_HELPER" ]]; then
-                if read_safe package "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "AUR'da aranacak paket: "; else echo "Package to search in AUR: "; fi)"; then
-                    "$AUR_HELPER" -Ss -- "$package"
-                fi
+                while :; do
+                    read -r -p "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "AUR'da aranacak paket (boş: iptal): "; else echo "Package to search in AUR (empty: cancel): "; fi)" package
+                    [[ -z "$package" ]] && break
+                    aur_results=$("$AUR_HELPER" -Ss -- "$package")
+                    if [[ -z "$aur_results" ]]; then
+                        print_error "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "AUR'da sonuç bulunamadı: $package"; else echo "No AUR results found for: $package"; fi)"
+                        continue
+                    fi
+                    printf '%s\n' "$aur_results"
+                    break
+                done
             elif [[ "$PKG_MGR" == "pacman" ]]; then
                 print_error "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "AUR helper (yay/paru) yüklü değil"; else echo "AUR helper (yay/paru) not installed"; fi)"
             else
@@ -1322,7 +1458,7 @@ cmd_security_check() {
     
     # Sudo yapılandırması (ana dosya + /etc/sudoers.d/)
     if [[ -f /etc/sudoers ]]; then
-        if grep -q "NOPASSWD" /etc/sudoers || grep -rq "NOPASSWD" /etc/sudoers.d/ 2>/dev/null; then
+        if grep -q "NOPASSWD" /etc/sudoers 2>/dev/null || grep -rq "NOPASSWD" /etc/sudoers.d/ 2>/dev/null; then
             print_warning "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Şifresiz sudo yapılandırması bulundu"; else echo "Passwordless sudo configuration found"; fi)"
         else
             print_success "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Sudo yapılandırması güvenli"; else echo "Sudo configuration secure"; fi)"
@@ -1377,7 +1513,15 @@ cmd_backup() {
 cmd_restore() {
     local target="${1:-}"
     if [[ -z "$target" || ! -f "$target/package-list.txt" ]]; then
-        print_error "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Kullanım: sucu restore <yedek-klasör> (package-list.txt içermeli)"; else echo "Usage: sucu restore <backup-dir> (must contain package-list.txt)"; fi)"
+        if [[ "$SUCU_LANG" == "tr" ]]; then
+            print_error "Kullanım: sucu geri-yukle <yedek-klasör>"
+            echo -e "  'sucu yedekle' ile oluşturulan klasörü verin. Klasördeki"
+            echo -e "  package-list.txt dosyasındaki paketler kurulur (sudo gerekir)."
+        else
+            print_error "Usage: sucu restore <backup-dir>"
+            echo -e "  Provide the folder created by 'sucu backup'. Packages listed in its"
+            echo -e "  package-list.txt will be installed (requires sudo)."
+        fi
         return 1
     fi
     print_warning "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Bu işlem yedek listesindeki paketleri kuracak (sudo gerekli)."; else echo "This will install packages from the backup list (sudo required)."; fi)"
@@ -1392,6 +1536,7 @@ cmd_restore() {
         dnf)    run_privileged dnf install -y "${pkgs[@]}" ;;
         zypper) run_privileged zypper install -y "${pkgs[@]}" ;;
     esac
+    print_success "${LANG_STRINGS[RESTORE_DONE]}"
     log_action "Restore from $target"
 }
 
@@ -1429,6 +1574,171 @@ cmd_update_check() {
     log_action "Manual update check"
 }
 
+# Ortak menü verisi: komut adları ve işlev açıklamaları
+build_menu() {
+    if [[ "$SUCU_LANG" == "tr" ]]; then
+        MENU_CMDS=(sistem-bilgisi sistem-izle ag-bilgisi sistem-guncelle disk-bilgisi sistem-temizle kullanici-yonetimi servis-yonetimi sistem-doktoru paket-yonetimi ogretici guvenlik-kontrol yedekle geri-yukle guncelleme-kontrol help)
+        MENU_DESCS=(
+            "Sistem ve donanım bilgilerini özet olarak gösterir"
+            "Canlı sistem izleme araçlarını başlatır (top, iotop, nload, btop)"
+            "Ağ arayüzlerini, trafiği ve rota tablosunu gösterir"
+            "Sistem paketlerini günceller"
+            "Disk ve bölüm kullanımını gösterir"
+            "Paket önbelleğini ve kullanılmayan paketleri temizler"
+            "Kullanıcı ekler, siler, listeler ve grupları yönetir"
+            "Servisleri başlatır, durdurur, yeniden başlatır ve listeler"
+            "Sistem sağlık kontrolü yapar (disk, bellek, servisler, güncellemeler)"
+            "Paket ara, kur, kaldır veya bilgi göster"
+            "Temel Linux komutları için mini öğretici"
+            "Güvenlik açıklarını ve yapılandırma sorunlarını tarar"
+            "Paket listesini ve sucu yapılandırmasını bir klasöre yedekler"
+            "Bir yedekteki paket listesini sisteme geri yükler (sudo gerekir)"
+            "Yeni bir sucu sürümü olup olmadığını kontrol eder"
+            "Komut listesini ve kullanım detaylarını gösterir"
+        )
+    else
+        MENU_CMDS=(system-info monitor netinfo update diskinfo clean usermgmt servicemgmt doctor pkg tutorial security backup restore update-check help)
+        MENU_DESCS=(
+            "Show a summary of system and hardware information"
+            "Launch live system monitors (top, iotop, nload, btop)"
+            "Show network interfaces, traffic and the routing table"
+            "Update system packages"
+            "Show disk and partition usage"
+            "Clear package cache and remove unused packages"
+            "Add, remove, list users and manage groups"
+            "Start, stop, restart and list services"
+            "Run a system health check (disk, RAM, services, updates)"
+            "Search, install, remove or show package information"
+            "Mini tutorial for basic Linux commands"
+            "Scan for security and configuration issues"
+            "Back up the package list and sucu config to a folder"
+            "Restore packages from a backup list (requires sudo)"
+            "Check whether a newer sucu version is available"
+            "Show the command list and usage details"
+        )
+    fi
+}
+
+# Menü öğelerini hizalı yazdır (istediğinde numaralandırır)
+print_menu_items() {
+    local numbered="${1:-0}"
+    local maxw=0 i c
+    for c in "${MENU_CMDS[@]}"; do
+        [[ ${#c} -gt $maxw ]] && maxw=${#c}
+    done
+    for i in "${!MENU_CMDS[@]}"; do
+        c="${MENU_CMDS[$i]}"
+        if [[ "$numbered" == "1" ]]; then
+            printf "  %2d) ${COLORS[GREEN]}%-*s${COLORS[RESET]}  - %s\n" "$((i+1))" "$maxw" "$c" "${MENU_DESCS[$i]}"
+        else
+            printf "  ${COLORS[GREEN]}%-*s${COLORS[RESET]}  - %s\n" "$maxw" "$c" "${MENU_DESCS[$i]}"
+        fi
+    done
+}
+
+# Ana menü (interaktif)
+cmd_main_menu() {
+    check_update
+    
+    while true; do
+        show_banner
+        print_header "${LANG_STRINGS[MAIN_MENU]} ${ICONS[MENU]}"
+        
+        build_menu
+        print_menu_items 1
+        printf "  %2d) ${COLORS[RED]}%s${COLORS[RESET]}\n" 0 "${LANG_STRINGS[QUIT]}"
+        echo
+        
+        if ! read -r -p "${LANG_STRINGS[MENU_PROMPT]}" choice; then
+            echo
+            break
+        fi
+        
+        case "$choice" in
+            ""|" ")
+                continue
+                ;;
+            0|"q"|"Q"|"exit"|"çıkış")
+                print_success "${LANG_STRINGS[GOODBYE]}"
+                break
+                ;;
+            "h"|"help"|"yardim"|16)
+                cmd_help
+                ;;
+            1)
+                cmd_system_info
+                ;;
+            2)
+                cmd_system_monitor
+                ;;
+            3)
+                cmd_network_info
+                ;;
+            4)
+                cmd_system_update
+                ;;
+            5)
+                cmd_disk_info
+                ;;
+            6)
+                cmd_system_clean
+                ;;
+            7)
+                cmd_user_management
+                ;;
+            8)
+                cmd_service_management
+                ;;
+            9)
+                cmd_system_doctor
+                ;;
+            10)
+                cmd_package_management
+                ;;
+            11)
+                cmd_tutorial
+                ;;
+            12)
+                cmd_security_check
+                ;;
+            13)
+                read -r -p "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Yedekleme dizini (boş: iptal): "; else echo "Backup directory (empty: cancel): "; fi)" bdir
+                if [[ -n "$bdir" ]]; then
+                    cmd_backup "$bdir"
+                fi
+                ;;
+            14)
+                read -r -p "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Geri yüklenecek dizin (boş: iptal): "; else echo "Restore directory (empty: cancel): "; fi)" rdir
+                if [[ -n "$rdir" ]]; then
+                    cmd_restore "$rdir"
+                fi
+                ;;
+            15)
+                cmd_update_check
+                ;;
+            *)
+                print_error "${LANG_STRINGS[INVALID_CHOICE]}"
+                ;;
+        esac
+        
+        # Menüden çalıştırılan komutun çıktısı okumadan kaybolmasın
+        local is_help_choice=0 is_cmd_choice=0
+        [[ "$choice" =~ ^(h|help|yardim)$ ]] && is_help_choice=1
+        if [[ "$choice" =~ ^[0-9]+$ ]] && (( ${choice#-} >= 1 && ${choice#-} <= 16 )); then
+            is_cmd_choice=1
+        fi
+        if (( is_help_choice || is_cmd_choice )); then
+            if [[ -t 0 ]] && [[ -t 1 ]]; then
+                if [[ "$SUCU_LANG" == "tr" ]]; then
+                    while read -r -p "Ana menüye dönmek için Ctrl+D'ye basın..." _; do :; done
+                else
+                    while read -r -p "Press Ctrl+D to return to the main menu..." _; do :; done
+                fi
+            fi
+        fi
+    done
+}
+
 # Yardım fonksiyonu
 cmd_help() {
     show_banner
@@ -1437,40 +1747,26 @@ cmd_help() {
     echo -e "${COLORS[BOLD]}${LANG_STRINGS[USAGE]}:${COLORS[RESET]}"
     echo -e "  sucu [$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "komut"; else echo "command"; fi)] [$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "seçenekler"; else echo "options"; fi)]"
     
-    echo -e "\n${COLORS[BOLD]}${LANG_STRINGS[MAIN_COMMANDS]}:${COLORS[RESET]}"
     if [[ "$SUCU_LANG" == "tr" ]]; then
-        echo -e "  ${COLORS[GREEN]}sistem-bilgisi${COLORS[RESET]}   - ${LANG_STRINGS[SYSTEM_INFO]}"
-        echo -e "  ${COLORS[GREEN]}sistem-izle${COLORS[RESET]}      - ${LANG_STRINGS[SYSTEM_MONITOR]}"
-        echo -e "  ${COLORS[GREEN]}ag-bilgisi${COLORS[RESET]}       - ${LANG_STRINGS[NETWORK_INFO]}"
-        echo -e "  ${COLORS[GREEN]}sistem-guncelle${COLORS[RESET]}  - ${LANG_STRINGS[SYSTEM_UPDATE]}"
-        echo -e "  ${COLORS[GREEN]}disk-bilgisi${COLORS[RESET]}     - ${LANG_STRINGS[DISK_INFO]}"
-        echo -e "  ${COLORS[GREEN]}sistem-temizle${COLORS[RESET]}   - ${LANG_STRINGS[SYSTEM_CLEAN]}"
-        echo -e "  ${COLORS[GREEN]}kullanici-yonetimi${COLORS[RESET]} - ${LANG_STRINGS[USER_MGMT]}"
-        echo -e "  ${COLORS[GREEN]}servis-yonetimi${COLORS[RESET]}  - ${LANG_STRINGS[SERVICE_MGMT]}"
-        echo -e "  ${COLORS[GREEN]}sistem-doktoru${COLORS[RESET]}   - ${LANG_STRINGS[SYSTEM_DOCTOR]}"
-        echo -e "  ${COLORS[GREEN]}paket-yonetimi${COLORS[RESET]}   - ${LANG_STRINGS[PACKAGE_MGMT]}"
-        echo -e "  ${COLORS[GREEN]}ogretici${COLORS[RESET]}         - ${LANG_STRINGS[TUTORIAL]}"
-        echo -e "  ${COLORS[GREEN]}guvenlik-kontrol${COLORS[RESET]} - ${LANG_STRINGS[SECURITY]}"
-        echo -e "  ${COLORS[GREEN]}yedekle${COLORS[RESET]}           - ${LANG_STRINGS[BACKUP_LABEL]}"
-        echo -e "  ${COLORS[GREEN]}geri-yukle${COLORS[RESET]}        - ${LANG_STRINGS[RESTORE_LABEL]}"
-        echo -e "  ${COLORS[GREEN]}guncelleme-kontrol${COLORS[RESET]} - ${LANG_STRINGS[UPDATE_CHECK_LABEL]}"
+        echo -e "\n${COLORS[BOLD]}Hızlı Başlangıç:${COLORS[RESET]}"
+        echo -e "  sucu                 → ana menüyü açar"
+        echo -e "  sucu <komut>        → komutu doğrudan çalıştırır (ör. 'sucu sistem-bilgisi')"
+        echo -e "  sucu -tr            → Türkçe arayüz"
+        echo -e "  sucu --help         → yardımı gösterir"
+        echo -e "  sucu --version      → sürümü gösterir"
     else
-        echo -e "  ${COLORS[GREEN]}system-info${COLORS[RESET]}    - ${LANG_STRINGS[SYSTEM_INFO]}"
-        echo -e "  ${COLORS[GREEN]}monitor${COLORS[RESET]}        - ${LANG_STRINGS[SYSTEM_MONITOR]}"
-        echo -e "  ${COLORS[GREEN]}netinfo${COLORS[RESET]}       - ${LANG_STRINGS[NETWORK_INFO]}"
-        echo -e "  ${COLORS[GREEN]}update${COLORS[RESET]}        - ${LANG_STRINGS[SYSTEM_UPDATE]}"
-        echo -e "  ${COLORS[GREEN]}diskinfo${COLORS[RESET]}      - ${LANG_STRINGS[DISK_INFO]}"
-        echo -e "  ${COLORS[GREEN]}clean${COLORS[RESET]}         - ${LANG_STRINGS[SYSTEM_CLEAN]}"
-        echo -e "  ${COLORS[GREEN]}usermgmt${COLORS[RESET]}      - ${LANG_STRINGS[USER_MGMT]}"
-        echo -e "  ${COLORS[GREEN]}servicemgmt${COLORS[RESET]}   - ${LANG_STRINGS[SERVICE_MGMT]}"
-        echo -e "  ${COLORS[GREEN]}doctor${COLORS[RESET]}        - ${LANG_STRINGS[SYSTEM_DOCTOR]}"
-        echo -e "  ${COLORS[GREEN]}pkg${COLORS[RESET]}          - ${LANG_STRINGS[PACKAGE_MGMT]}"
-        echo -e "  ${COLORS[GREEN]}tutorial${COLORS[RESET]}      - ${LANG_STRINGS[TUTORIAL]}"
-        echo -e "  ${COLORS[GREEN]}security${COLORS[RESET]}      - ${LANG_STRINGS[SECURITY]}"
-        echo -e "  ${COLORS[GREEN]}backup${COLORS[RESET]}        - ${LANG_STRINGS[BACKUP_LABEL]}"
-        echo -e "  ${COLORS[GREEN]}restore${COLORS[RESET]}       - ${LANG_STRINGS[RESTORE_LABEL]}"
-        echo -e "  ${COLORS[GREEN]}update-check${COLORS[RESET]}  - ${LANG_STRINGS[UPDATE_CHECK_LABEL]}"
+        echo -e "\n${COLORS[BOLD]}Quick Start:${COLORS[RESET]}"
+        echo -e "  sucu                 → opens the main menu"
+        echo -e "  sucu <command>      → run a command directly (e.g. 'sucu system-info')"
+        echo -e "  sucu -tr            → Turkish interface"
+        echo -e "  sucu --help         → show this help"
+        echo -e "  sucu --version      → show version"
     fi
+    
+    echo -e "\n${COLORS[BOLD]}${LANG_STRINGS[MAIN_COMMANDS]}:${COLORS[RESET]}"
+    
+    build_menu
+    print_menu_items 0
     
     echo -e "\n${COLORS[BOLD]}${LANG_STRINGS[EXAMPLES]}:${COLORS[RESET]}"
     if [[ "$SUCU_LANG" == "tr" ]]; then
@@ -1529,7 +1825,15 @@ main() {
                 explicit_lang="1"
                 shift
                 ;;
-            "--help"|"-h"|"yardim")
+            "--help"|"-h")
+                cmd_help
+                exit 0
+                ;;
+            "yardim")
+                if [[ -z "$explicit_lang" && "$SUCU_LANG" == "en" ]]; then
+                    SUCU_LANG="tr"
+                    load_language "tr"
+                fi
                 cmd_help
                 exit 0
                 ;;
@@ -1553,7 +1857,7 @@ main() {
     # Türkçe komut alias'ı girildiyse ve dil açıkça belirtilmediyse Türkçe'ye geç
     if [[ -z "$explicit_lang" && "$SUCU_LANG" == "en" ]]; then
         case "$command" in
-            sistem-bilgisi|sistem-izle|ag-bilgisi|sistem-guncelle|disk-bilgisi|sistem-temizle|kullanici-yonetimi|servis-yonetimi|sistem-doktoru|paket-yonetimi|ogretici|guvenlik-kontrol|yardim)
+            sistem-bilgisi|sistem-izle|ag-bilgisi|sistem-guncelle|disk-bilgisi|sistem-temizle|kullanici-yonetimi|servis-yonetimi|sistem-doktoru|paket-yonetimi|ogretici|guvenlik-kontrol|yardim|yedekle|geri-yukle|guncelleme-kontrol)
                 SUCU_LANG="tr"
                 load_language "tr"
                 ;;
@@ -1606,9 +1910,11 @@ main() {
         "update-check"|"guncelleme-kontrol")
             cmd_update_check
             ;;
-        "")
-            check_update
+        "help")
             cmd_help
+            ;;
+        "")
+            cmd_main_menu
             ;;
         *)
             print_error "${LANG_STRINGS[INVALID_CHOICE]}"
