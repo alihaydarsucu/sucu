@@ -1636,6 +1636,99 @@ print_menu_items() {
     done
 }
 
+# -------- Tuş grameri (Enter/Esc/q/Ctrl+D/?) --------
+read_key() {
+    KEY=""
+    local ch nxt
+    IFS= read -r -s -n 1 ch
+    case "$ch" in
+        ""|$'\n'|$'\r') KEY=ENTER ;;
+        $'\x1b')
+            # Escape dizisi mi (ok tuşları vb.) yoksa gerçek Esc mi?
+            if IFS= read -r -s -n 1 -t 0.05 nxt && [[ "$nxt" == "[" ]]; then
+                KEY=OTHER
+            else
+                KEY=ESC
+            fi
+            ;;
+        $'\x04') KEY=EOF ;;
+        [qQ]) KEY=Q ;;
+        "?") KEY=HELP ;;
+        *) KEY=OTHER ;;
+    esac
+}
+
+# Kısayol dökümü
+print_shortcuts() {
+    if [[ "$SUCU_LANG" == "tr" ]]; then
+        print_header "KLAVYE KISAYOLLARI"
+        echo -e "  ${COLORS[GREEN]}Enter${COLORS[RESET]}    onayla / devam / ana menü"
+        echo -e "  ${COLORS[GREEN]}Esc${COLORS[RESET]}      bir üst seviye / iptal"
+        echo -e "  ${COLORS[GREEN]}q${COLORS[RESET]}        çık (çıktı ekranda kalır)"
+        echo -e "  ${COLORS[GREEN]}Ctrl+D${COLORS[RESET]}   ana menüye dön"
+        echo -e "  ${COLORS[GREEN]}?${COLORS[RESET]}        kısayolları göster"
+        echo -e "  ${COLORS[GREEN]}1-9${COLORS[RESET]}      numaralı öğeyi seç"
+    else
+        print_header "KEYBOARD SHORTCUTS"
+        echo -e "  ${COLORS[GREEN]}Enter${COLORS[RESET]}   confirm / continue / main menu"
+        echo -e "  ${COLORS[GREEN]}Esc${COLORS[RESET]}     one level back / cancel"
+        echo -e "  ${COLORS[GREEN]}q${COLORS[RESET]}       quit (output stays on screen)"
+        echo -e "  ${COLORS[GREEN]}Ctrl+D${COLORS[RESET]}  back to main menu"
+        echo -e "  ${COLORS[GREEN]}?${COLORS[RESET]}       show shortcuts"
+        echo -e "  ${COLORS[GREEN]}1-9${COLORS[RESET]}     select a numbered item"
+    fi
+    echo
+}
+
+# Çıktı kapısı: Enter/Esc/Ctrl+D = ana menü, q = çık (çıktı ekranda kalır)
+cmd_gate() {
+    GATE=MENU
+    [[ -t 0 ]] && [[ -t 1 ]] || return 0
+    if [[ "$SUCU_LANG" == "tr" ]]; then
+        echo -e "${COLORS[GREEN]}[Enter]${COLORS[RESET]} ana menü  ${COLORS[GREEN]}[q]${COLORS[RESET]} çıkış  ${COLORS[GREEN]}[?]${COLORS[RESET]} kısayollar"
+    else
+        echo -e "${COLORS[GREEN]}[Enter]${COLORS[RESET]} main menu  ${COLORS[GREEN]}[q]${COLORS[RESET]} quit  ${COLORS[GREEN]}[?]${COLORS[RESET]} shortcuts"
+    fi
+    while :; do
+        read_key
+        case "$KEY" in
+            ENTER|ESC|EOF) GATE=MENU; return 0 ;;
+            Q) GATE=QUIT; return 0 ;;
+            HELP) print_shortcuts ;;
+        esac
+    done
+}
+
+# Onay iste: e/y = 0 (evet), boş/Esc/başka = 1 (hayır, güvenli varsayılan)
+confirm_action() {
+    local msg="$1" ans
+    if [[ -t 0 ]]; then
+        while :; do
+            read -r -p "$msg " ans
+            case "$ans" in
+                ""|$'\x1b') return 1 ;;
+                e|E|y|Y|evet|Evet|yes|Yes|YES) return 0 ;;
+                h|H|n|N|hayır|Hayır|hayir|no|No|NO) return 1 ;;
+                *) print_error "${LANG_STRINGS[INVALID_CHOICE]}" ;;
+            esac
+        done
+    else
+        read -r -p "$msg " ans
+        [[ "$ans" =~ ^(e|E|y|Y|evet|Evet|yes|Yes)$ ]] && return 0 || return 1
+    fi
+}
+
+# Alt menü ipucu satırı
+menu_footer() {
+    local range="$1"
+    if [[ "$SUCU_LANG" == "tr" ]]; then
+        echo -e "  ${COLORS[GREEN]}[$range]${COLORS[RESET]} seç  ${COLORS[GREEN]}[?]${COLORS[RESET]} kısayollar"
+    else
+        echo -e "  ${COLORS[GREEN]}[$range]${COLORS[RESET]} select  ${COLORS[GREEN]}[?]${COLORS[RESET]} shortcuts"
+    fi
+    echo
+}
+
 # Ana menü (interaktif)
 cmd_main_menu() {
     check_update
@@ -1664,6 +1757,9 @@ cmd_main_menu() {
                 ;;
             "h"|"help"|"yardim"|16)
                 cmd_help
+                ;;
+            "?")
+                print_shortcuts
                 ;;
             1)
                 cmd_system_info
@@ -1723,18 +1819,13 @@ cmd_main_menu() {
         
         # Menüden çalıştırılan komutun çıktısı okumadan kaybolmasın
         local is_help_choice=0 is_cmd_choice=0
-        [[ "$choice" =~ ^(h|help|yardim)$ ]] && is_help_choice=1
+        [[ "$choice" =~ ^(\?|h|help|yardim)$ ]] && is_help_choice=1
         if [[ "$choice" =~ ^[0-9]+$ ]] && (( ${choice#-} >= 1 && ${choice#-} <= 16 )); then
             is_cmd_choice=1
         fi
         if (( is_help_choice || is_cmd_choice )); then
-            if [[ -t 0 ]] && [[ -t 1 ]]; then
-                if [[ "$SUCU_LANG" == "tr" ]]; then
-                    while read -r -p "Ana menüye dönmek için Ctrl+D'ye basın..." _; do :; done
-                else
-                    while read -r -p "Press Ctrl+D to return to the main menu..." _; do :; done
-                fi
-            fi
+            cmd_gate
+            [[ "$GATE" == "QUIT" ]] && exit 0
         fi
     done
 }
