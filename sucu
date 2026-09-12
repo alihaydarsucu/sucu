@@ -35,7 +35,7 @@ declare -A ICONS=(
     [LOG]='📝'
     [FIRE]='🔥'
     [HEART]='❤️'
-    [DOCTOR]='👨‍⚕️'
+    [DOCTOR]='⚕'
     [SEARCH]='🔍'
     [PACKAGE]='📦'
     [TUTORIAL]='📚'
@@ -1061,18 +1061,33 @@ doctor_metrics() {
 
 doctor_draw() {
     tput clear 2>/dev/null
-    echo -e "${COLORS[BOLD]}${LANG_STRINGS[SYSTEM_DOCTOR]} — ${DOC_LIVE_LABEL}${COLORS[RESET]}    $(date '+%T')    [Δ ${DOC_INT}sn]"
+    echo -e "${COLORS[BOLD]}SUCU ${LANG_STRINGS[SYSTEM_DOCTOR]} ${ICONS[DOCTOR]} — ${DOC_LIVE_LABEL}${COLORS[RESET]}    $(date '+%T')    [Δ ${DOC_INT}sn]"
     echo
-    doctor_meter "CPU " "$DOC_CPU" 16 "$DOC_LOAD ($DOC_CORES çekirdek)"
-    doctor_meter "RAM " "$DOC_MEM" 16 "$DOC_MEM_USED / $DOC_MEM_TOT"
-    doctor_meter "SWAP" "$DOC_SWP" 16 "$DOC_SWP_USED / $DOC_SWP_TOT"
-    doctor_meter "DİSK" "$DOC_DISK" 16 "$DOC_DISK_INF"
+    if [[ "$SUCU_LANG" == "tr" ]]; then
+        doctor_meter "CPU " "$DOC_CPU" 16 "$DOC_LOAD ($DOC_CORES çekirdek)"
+        doctor_meter "RAM " "$DOC_MEM" 16 "$DOC_MEM_USED / $DOC_MEM_TOT"
+        doctor_meter "SWAP" "$DOC_SWP" 16 "$DOC_SWP_USED / $DOC_SWP_TOT"
+        doctor_meter "DISK" "$DOC_DISK" 16 "$DOC_DISK_INF"
+    else
+        doctor_meter "CPU " "$DOC_CPU" 16 "$DOC_LOAD (cores: $DOC_CORES)"
+        doctor_meter "RAM " "$DOC_MEM" 16 "$DOC_MEM_USED / $DOC_MEM_TOT"
+        doctor_meter "SWAP" "$DOC_SWP" 16 "$DOC_SWP_USED / $DOC_SWP_TOT"
+        doctor_meter "DISK" "$DOC_DISK" 16 "$DOC_DISK_INF"
+    fi
     echo -e "  NET  ${COLORS[CYAN]}↑ $DOC_NETTX B/s${COLORS[RESET]}  ${COLORS[CYAN]}↓ $DOC_NETRX B/s${COLORS[RESET]}   ($DOC_IF)"
     echo -e "  ────────────────────────────────────────────"
-    echo -e "   ${COLORS[GREEN]}$DOC_UPD${COLORS[RESET]} güncelleme  ·  ${COLORS[GREEN]}$DOC_FAIL${COLORS[RESET]} hatalı servis  ·  ${COLORS[GREEN]}$DOC_PROC${COLORS[RESET]} süreç"
+    if [[ "$SUCU_LANG" == "tr" ]]; then
+        echo -e "   ${COLORS[GREEN]}$DOC_UPD${COLORS[RESET]} güncelleme  ·  ${COLORS[GREEN]}$DOC_FAIL${COLORS[RESET]} hatalı servis  ·  ${COLORS[GREEN]}$DOC_PROC${COLORS[RESET]} süreç"
+    else
+        echo -e "   ${COLORS[GREEN]}$DOC_UPD${COLORS[RESET]} updates  ·  ${COLORS[GREEN]}$DOC_FAIL${COLORS[RESET]} failed services  ·  ${COLORS[GREEN]}$DOC_PROC${COLORS[RESET]} processes"
+    fi
     if [[ -n "$DOC_PROCS" ]]; then
         echo -e "  ────────────────────────────────────────────"
-        echo -e "   İlk 5 süreç (CPU):"
+        if [[ "$SUCU_LANG" == "tr" ]]; then
+            echo -e "   İlk 5 süreç (CPU):"
+        else
+            echo -e "   Top 5 processes (CPU):"
+        fi
         echo -e "${COLORS[CYAN]}   $DOC_PROCS${COLORS[RESET]}"
     fi
     echo -e "  ────────────────────────────────────────────"
@@ -1086,9 +1101,17 @@ doctor_draw() {
 doctor_snapshot() {
     print_header "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "SON DURUM"; else echo "SNAPSHOT"; fi)"
     echo -e "  CPU: ${COLORS[GREEN]}$DOC_CPU%${COLORS[RESET]}   RAM: ${COLORS[GREEN]}$DOC_MEM%${COLORS[RESET]}   Swap: ${COLORS[GREEN]}$DOC_SWP%${COLORS[RESET]}   Disk: ${COLORS[GREEN]}$DOC_DISK%${COLORS[RESET]}"
-    echo -e "  Yük: $DOC_LOAD   Güncelleme: ${COLORS[GREEN]}$DOC_UPD${COLORS[RESET]}   Hatalı servis: ${COLORS[GREEN]}$DOC_FAIL${COLORS[RESET]}   Süreç: ${COLORS[GREEN]}$DOC_PROC${COLORS[RESET]}"
+    if [[ "$SUCU_LANG" == "tr" ]]; then
+        echo -e "  Yük: $DOC_LOAD   Güncelleme: ${COLORS[GREEN]}$DOC_UPD${COLORS[RESET]}   Hatalı servis: ${COLORS[GREEN]}$DOC_FAIL${COLORS[RESET]}   Süreç: ${COLORS[GREEN]}$DOC_PROC${COLORS[RESET]}"
+    else
+        echo -e "  Load: $DOC_LOAD   Updates: ${COLORS[GREEN]}$DOC_UPD${COLORS[RESET]}   Failed services: ${COLORS[GREEN]}$DOC_FAIL${COLORS[RESET]}   Processes: ${COLORS[GREEN]}$DOC_PROC${COLORS[RESET]}"
+    fi
     if [[ "$DOC_IF" != "-" ]]; then
-        echo -e "  Ağ ($DOC_IF): ↑ $DOC_NETTX B/s  ↓ $DOC_NETRX B/s"
+        if [[ "$SUCU_LANG" == "tr" ]]; then
+            echo -e "  Ağ ($DOC_IF): ↑ $DOC_NETTX B/s  ↓ $DOC_NETRX B/s"
+        else
+            echo -e "  Network ($DOC_IF): ↑ $DOC_NETTX B/s  ↓ $DOC_NETRX B/s"
+        fi
     fi
     echo
 }
@@ -1136,13 +1159,17 @@ cmd_doctor_live() {
 
 cmd_system_doctor() {
     show_banner
-    print_header "${LANG_STRINGS[SYSTEM_DOCTOR]} ${ICONS[DOCTOR]}"
+    print_header "SUCU ${LANG_STRINGS[SYSTEM_DOCTOR]} ${ICONS[DOCTOR]}"
     
     local issues=0
     
-    # Canlı panel yalnızca gerçek terminalde
-    if [[ -t 0 ]] && [[ -t 1 ]]; then
-        cmd_doctor_live
+    # Canlı panel yalnızca --live ile ve gerçek terminalde
+    if [[ "$1" == "--live" || "$1" == "-l" ]]; then
+        if [[ -t 0 ]] && [[ -t 1 ]]; then
+            cmd_doctor_live
+        else
+            print_info "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "--live için bir terminal gerekli; normal rapor gösteriliyor."; else echo "--live needs a terminal; showing the normal report instead."; fi)"
+        fi
         return 0
     fi
     
@@ -1782,54 +1809,89 @@ tutorial_check() {
 
 # Adım adım ders (A) — yalnızca TTY
 tutorial_lesson() {
-    local topic="$1" real_cwd i cmd desc chk arg ans
+    local topic="$1" real_cwd i cmd desc chk arg ans rcode aborted
     real_cwd=$(pwd)
+    aborted=0
     lab_setup
     tutorial_steps "$topic"
     local total=${#STEPS[@]}
     i=0
+    print_header "SUCU — ${LANG_STRINGS[TUTORIAL]} — $topic"
     if [[ "$SUCU_LANG" == "tr" ]]; then
-        print_header "KONU $topic — ADIM ADIM"
-        echo "Notları ders tamamlanınca kaydedilir. İpucu almak istersen yanlış deneyebilirsin."
+        echo "Notlar ders tamamlanınca kaydedilir. Komutu kendin yaz; takılırsan bildirim çıkar."
     else
-        print_header "TOPIC $topic — STEP BY STEP"
-        echo "Progress is saved when the topic is complete. Try and check yourself."
+        echo "Progress is saved when the topic is complete. Type it yourself; you'll get a hint if stuck."
     fi
     while (( i < total )); do
         IFS='|' read -r cmd desc chk arg <<< "${STEPS[$i]}"
         echo
-        echo -e "${COLORS[CYAN]}Adım $((i+1))/$total:${COLORS[RESET]} $desc"
+        echo -e "${COLORS[CYAN]}$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Adım"; else echo "Step"; fi) $((i+1))/$total:${COLORS[RESET]} $desc"
         if [[ -z "$cmd" ]]; then
-            echo -e "  ${COLORS[GREEN]}[Enter]${COLORS[RESET]} devam  ${COLORS[GREEN]}[q]${COLORS[RESET]} çık  ${COLORS[GREEN]}[Esc]${COLORS[RESET]} menü"
+            if [[ "$SUCU_LANG" == "tr" ]]; then
+                echo -e "  ${COLORS[GREEN]}[Enter]${COLORS[RESET]} devam  ${COLORS[GREEN]}[q]${COLORS[RESET]} çık  ${COLORS[GREEN]}[Esc]${COLORS[RESET]} menü"
+            else
+                echo -e "  ${COLORS[GREEN]}[Enter]${COLORS[RESET]} continue  ${COLORS[GREEN]}[q]${COLORS[RESET]} quit  ${COLORS[GREEN]}[Esc]${COLORS[RESET]} menu"
+            fi
             read_key
             case "$KEY" in
                 ENTER) i=$((i+1)); continue ;;
-                ESC|EOF) break ;;
+                ESC|EOF) aborted=1; break ;;
                 Q) cd "$real_cwd" 2>/dev/null || true; return 0 ;;
                 *) continue ;;
             esac
         else
-            echo -e "  Beklenen komut: ${COLORS[YELLOW]}$cmd${COLORS[RESET]}"
-            echo -e "  ${COLORS[GREEN]}[Enter]${COLORS[RESET]} geç  ${COLORS[GREEN]}[q]${COLORS[RESET]} çık  ${COLORS[GREEN]}[Esc]${COLORS[RESET]} menü"
+            if [[ "$SUCU_LANG" == "tr" ]]; then
+                echo -e "  ${COLORS[GREEN]}[Enter]${COLORS[RESET]} cevabı gör/geç  ${COLORS[GREEN]}[q]${COLORS[RESET]} çık  ${COLORS[GREEN]}[Esc]${COLORS[RESET]} menü"
+            else
+                echo -e "  ${COLORS[GREEN]}[Enter]${COLORS[RESET]} reveal/skip  ${COLORS[GREEN]}[q]${COLORS[RESET]} quit  ${COLORS[GREEN]}[Esc]${COLORS[RESET]} menu"
+            fi
             while :; do
-                read -r -p "sucu-lab> " ans
+                printf 'sucu-lab> '
+                read_cmd_line
+                rcode=$?
+                echo
+                if (( rcode == 1 || rcode == 2 )); then
+                    aborted=1
+                    break 2
+                fi
+                ans=$REPLY
                 case "$ans" in
-                    "") echo; break ;;
-                    $'\x1b') echo; i=$total; break 2 ;;
-                    [qQ]) echo; cd "$real_cwd" 2>/dev/null || true; return 0 ;;
-                    *) lab_run "$ans"
-                       if tutorial_check "$chk" "$arg"; then
-                           echo -e "  ${COLORS[GREEN]}✓ Doğru!${COLORS[RESET]}"
-                           break
-                       else
-                           print_warning "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Beklenen sonuç oluşmadı. İpucu: $cmd"; else echo "Expected result not reached. Hint: $cmd"; fi)"
-                       fi
-                       ;;
+                    "")
+                        if [[ "$SUCU_LANG" == "tr" ]]; then
+                            print_info "Beklenen komut: $cmd"
+                        else
+                            print_info "Expected command: $cmd"
+                        fi
+                        break
+                        ;;
+                    "q")
+                        cd "$real_cwd" 2>/dev/null || true
+                        return 0
+                        ;;
+                    *)
+                        lab_run "$ans"
+                        if tutorial_check "$chk" "$arg"; then
+                            echo -e "  ${COLORS[GREEN]}✓ $(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Doğru!"; else echo "Correct!"; fi)${COLORS[RESET]}"
+                            break
+                        else
+                            if [[ "$SUCU_LANG" == "tr" ]]; then
+                                print_warning "Beklenen sonuç oluşmadı. İpucu: $cmd"
+                            else
+                                print_warning "Expected result not reached. Hint: $cmd"
+                            fi
+                        fi
+                        ;;
                 esac
             done
-            i=$((i+1))
+            (( aborted )) || i=$((i+1))
+            (( aborted )) && break
         fi
     done
+    if (( aborted )); then
+        cd "$real_cwd" 2>/dev/null || true
+        echo
+        return 0
+    fi
     tutorial_progress_set "$topic"
     cd "$real_cwd" 2>/dev/null || true
     print_success "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Konu $topic tamamlandı! (daha fazlası için 0: deneme tahtası)"; else echo "Topic $topic complete! (for more, choose 0: playground)"; fi)"
@@ -1838,7 +1900,7 @@ tutorial_lesson() {
 
 # Serbest deneme tahtası (B)
 tutorial_playground() {
-    local real_cwd rel cmdline t
+    local real_cwd rel cmdline t rcode
     real_cwd=$(pwd)
     lab_setup
     t="~"
@@ -1854,11 +1916,17 @@ tutorial_playground() {
     while :; do
         rel=$(lab_cwd_rel)
         if [[ "$rel" == "." ]]; then rel="$t"; else rel="$t/$rel"; fi
-        read -r -p "sucu-lab:$rel$ " cmdline
+        printf 'sucu-lab:%s$ ' "$rel"
+        read_cmd_line
+        rcode=$?
+        echo
+        if (( rcode == 1 || rcode == 2 )); then
+            break
+        fi
+        cmdline=$REPLY
         case "$cmdline" in
             "" ) continue ;;
             exit|q|quit ) break ;;
-            $'\x1b') break ;;
             reset )
                 cd "$LAB_DIR" 2>/dev/null || true
                 find "$LAB_DIR" -mindepth 1 ! -name .sucu_cwd -exec rm -rf -- {} + 2>/dev/null
@@ -1908,11 +1976,17 @@ cmd_tutorial() {
     
     # İnteraktif (TTY): tek tuşla konu seçimi
     if [[ -t 0 ]] && [[ -t 1 ]]; then
-        print_header "${LANG_STRINGS[TUTORIAL]} ${ICONS[TUTORIAL]}"
+        print_header "SUCU — ${LANG_STRINGS[TUTORIAL]} ${ICONS[TUTORIAL]}"
         while :; do
             tutorial_menu
             echo
-            echo -e "${COLORS[GREEN]}[1-7]${COLORS[RESET]} konu  ${COLORS[GREEN]}[0|d]${COLORS[RESET]} deneme tahtası  ${COLORS[GREEN]}[?]${COLORS[RESET]} kısayollar  ${COLORS[GREEN]}[q]${COLORS[RESET]} çık"
+            if [[ "$SUCU_LANG" == "tr" ]]; then
+                echo -e "${COLORS[GREEN]}[1-7]${COLORS[RESET]} konu  ${COLORS[GREEN]}[0|d]${COLORS[RESET]} deneme tahtası  ${COLORS[GREEN]}[?]${COLORS[RESET]} kısayollar  ${COLORS[GREEN]}[q]${COLORS[RESET]} çık"
+                echo -e "  ${COLORS[DIM]}(Esc: ana menü · Enter: menü)${COLORS[RESET]}"
+            else
+                echo -e "${COLORS[GREEN]}[1-7]${COLORS[RESET]} topic  ${COLORS[GREEN]}[0|d]${COLORS[RESET]} playground  ${COLORS[GREEN]}[?]${COLORS[RESET]} shortcuts  ${COLORS[GREEN]}[q]${COLORS[RESET]} quit"
+                echo -e "  ${COLORS[DIM]}(Esc: main menu · Enter: menu)${COLORS[RESET]}"
+            fi
             read_key
             case "$KEY" in
                 ENTER|ESC|EOF) break ;;
@@ -2188,6 +2262,25 @@ read_key() {
         "?") KEY=HELP ;;
         *) KEY=OTHER ;;
     esac
+}
+
+# Tek satır okur; Esc/Ctrl+D anında yakalanır, q tek başına çıkış komutudur
+read_cmd_line() {
+    REPLY=""
+    local ch
+    while :; do
+        if ! IFS= read -r -s -n 1 ch; then
+            return 2
+        fi
+        case "$ch" in
+            ""|$'\n'|$'\r') break ;;
+            $'\x04') return 2 ;;
+            $'\x1b') return 1 ;;
+            $'\x7f'|$'\b') REPLY="${REPLY%?}"; printf '\b \b' ;;
+            *) REPLY+="$ch"; printf '%s' "$ch" ;;
+        esac
+    done
+    return 0
 }
 
 # Kısayol dökümü
@@ -2472,6 +2565,7 @@ main() {
             *)
                 command="$1"
                 shift
+                cmd_args=("$@")
                 break
                 ;;
         esac
@@ -2513,7 +2607,7 @@ main() {
             cmd_service_management
             ;;
         "doctor"|"sistem-doktoru")
-            cmd_system_doctor
+            cmd_system_doctor "${cmd_args[@]}"
             ;;
         "pkg"|"paket-yonetimi")
             cmd_package_management
