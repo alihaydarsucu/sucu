@@ -980,11 +980,171 @@ cmd_service_management() {
 }
 
 # Sistem doktoru fonksiyonu
+# -------- Doktor: canlı gösterge paneli (yalnızca TTY) --------
+doctor_meter() {
+    local label="$1" pct="$2" w="$3" info="$4" fill col
+    fill=$(( pct * w / 100 ))
+    (( fill > w )) && fill=$w
+    col="${COLORS[RED]}"
+    (( pct < 90 )) && col="${COLORS[YELLOW]}"
+    (( pct < 70 )) && col="${COLORS[GREEN]}"
+    echo -e "  $label ${COLORS[CYAN]}$(printf '%*s' "$fill" '' | tr ' ' '█')$(printf '%*s' $((w-fill)) '' | tr ' ' '░')${COLORS[RESET]}   ${col}$(printf '%3d' "$pct")%${COLORS[RESET]}   $info"
+}
+
+doctor_net() {
+    local now line ifc rest f dr dt
+    now=$(date +%s)
+    DOC_IF="-"; DOC_NETRX=0; DOC_NETTX=0
+    while read -r line; do
+        [[ "$line" != *":"* ]] && continue
+        ifc=$(echo "${line%%:*}" | tr -d ' ')
+        [[ "$ifc" == lo ]] && continue
+        rest=${line#*:}
+        read -r -a f <<< "$rest"
+        if [[ -n "${DOC_NET_PREV_RX[0]}" ]] && (( now > DOC_NET_TS )); then
+            dr=$(( (f[0] - DOC_NET_PREV_RX[0]) / (now - DOC_NET_TS) ))
+            dt=$(( (f[8] - DOC_NET_PREV_TX[0]) / (now - DOC_NET_TS) ))
+            (( dr >= 0 )) && DOC_NETRX=$dr
+            (( dt >= 0 )) && DOC_NETTX=$dt
+            DOC_IF=$ifc
+            break
+        fi
+        DOC_NET_PREV_RX[0]=${f[0]}
+        DOC_NET_PREV_TX[0]=${f[8]}
+    done < /proc/net/dev
+    DOC_NET_TS=$now
+}
+
+doctor_metrics() {
+    # CPU (önceki örneğe göre delta)
+    local cpu_line v ttot tidle dt di
+    read -r -a cpu_line < /proc/stat
+    ttot=0
+    for v in "${cpu_line[@]:1}"; do ttot=$((ttot+v)); done
+    tidle=$((cpu_line[4] + cpu_line[5]))
+    if [[ -n "$DOC_PREV_TOT" ]] && (( ttot > DOC_PREV_TOT )); then
+        dt=$((ttot - DOC_PREV_TOT)); di=$((tidle - DOC_PREV_IDLE))
+        DOC_CPU=$(( (dt-di) * 100 / dt ))
+    else
+        DOC_CPU=0
+    fi
+    DOC_PREV_TOT=$ttot; DOC_PREV_IDLE=$tidle
+    # RAM ve takas
+    local mt ma st sf
+    mt=$(awk '/^MemTotal:/{print $2}' /proc/meminfo)
+    ma=$(awk '/^MemAvailable:/{print $2}' /proc/meminfo)
+    st=$(awk '/^SwapTotal:/{print $2}' /proc/meminfo)
+    sf=$(awk '/^SwapFree:/{print $2}' /proc/meminfo)
+    DOC_MEM=$(( mt == 0 ? 0 : (mt-ma)*100/mt ))
+    DOC_SWP=$(( st == 0 ? 0 : (st-sf)*100/st ))
+    DOC_MEM=$(( DOC_MEM < 0 ? 0 : DOC_MEM ))
+    DOC_SWP=$(( DOC_SWP < 0 ? 0 : DOC_SWP ))
+    DOC_MEM_USED=$(awk -v k="$((mt-ma))" 'BEGIN{printf "%.1fG", k/1048576}')
+    DOC_MEM_TOT=$(awk -v k="$mt" 'BEGIN{printf "%.1fG", k/1048576}')
+    DOC_SWP_USED=$(awk -v k="$((st-sf))" 'BEGIN{printf "%.1fG", k/1048576}')
+    DOC_SWP_TOT=$(awk -v k="$st" 'BEGIN{printf "%.1fG", k/1048576}')
+    # Disk, yük, güncelleme, servis, süreç
+    DOC_DISK=$(df / 2>/dev/null | awk 'NR==2{gsub("%","");print $5}'); DOC_DISK=${DOC_DISK:-0}
+    DOC_DISK_INF=$(df -h / 2>/dev/null | awk 'NR==2{printf "%s / %s (%s)", $3, $2, $6}')
+    read -r DOC_LOAD < /proc/loadavg
+    DOC_CORES=$(nproc)
+    DOC_UPD=$(pkg_updates_count 2>/dev/null); [[ "$DOC_UPD" =~ ^[0-9]+$ ]] || DOC_UPD=0
+    if command -v systemctl >/dev/null 2>&1; then
+        DOC_FAIL=$(systemctl --failed --no-legend 2>/dev/null | wc -l)
+    else
+        DOC_FAIL=0
+    fi
+    DOC_PROC=$(ps -eo stat --no-headers 2>/dev/null | wc -l)
+    DOC_PROCS=$(ps -eo pcpu,comm --no-headers --sort=-pcpu 2>/dev/null | head -5)
+    doctor_net
+}
+
+doctor_draw() {
+    tput clear 2>/dev/null
+    echo -e "${COLORS[BOLD]}${LANG_STRINGS[SYSTEM_DOCTOR]} — ${DOC_LIVE_LABEL}${COLORS[RESET]}    $(date '+%T')    [Δ ${DOC_INT}sn]"
+    echo
+    doctor_meter "CPU " "$DOC_CPU" 16 "$DOC_LOAD ($DOC_CORES çekirdek)"
+    doctor_meter "RAM " "$DOC_MEM" 16 "$DOC_MEM_USED / $DOC_MEM_TOT"
+    doctor_meter "SWAP" "$DOC_SWP" 16 "$DOC_SWP_USED / $DOC_SWP_TOT"
+    doctor_meter "DİSK" "$DOC_DISK" 16 "$DOC_DISK_INF"
+    echo -e "  NET  ${COLORS[CYAN]}↑ $DOC_NETTX B/s${COLORS[RESET]}  ${COLORS[CYAN]}↓ $DOC_NETRX B/s${COLORS[RESET]}   ($DOC_IF)"
+    echo -e "  ────────────────────────────────────────────"
+    echo -e "   ${COLORS[GREEN]}$DOC_UPD${COLORS[RESET]} güncelleme  ·  ${COLORS[GREEN]}$DOC_FAIL${COLORS[RESET]} hatalı servis  ·  ${COLORS[GREEN]}$DOC_PROC${COLORS[RESET]} süreç"
+    if [[ -n "$DOC_PROCS" ]]; then
+        echo -e "  ────────────────────────────────────────────"
+        echo -e "   İlk 5 süreç (CPU):"
+        echo -e "${COLORS[CYAN]}   $DOC_PROCS${COLORS[RESET]}"
+    fi
+    echo -e "  ────────────────────────────────────────────"
+    if [[ "$SUCU_LANG" == "tr" ]]; then
+        echo -e "  ${COLORS[GREEN]}[q]${COLORS[RESET]}çık  ${COLORS[GREEN]}[r]${COLORS[RESET]}yenile  ${COLORS[GREEN]}[p]${COLORS[RESET]}durdur/başlat  ${COLORS[GREEN]}[+/-]${COLORS[RESET]}hız  ${COLORS[GREEN]}[s]${COLORS[RESET]}özet  ${COLORS[GREEN]}[?]${COLORS[RESET]}yardım"
+    else
+        echo -e "  ${COLORS[GREEN]}[q]${COLORS[RESET]}quit  ${COLORS[GREEN]}[r]${COLORS[RESET]}refresh  ${COLORS[GREEN]}[p]${COLORS[RESET]}pause/resume  ${COLORS[GREEN]}[+/-]${COLORS[RESET]}speed  ${COLORS[GREEN]}[s]${COLORS[RESET]}snapshot  ${COLORS[GREEN]}[?]${COLORS[RESET]}help"
+    fi
+}
+
+doctor_snapshot() {
+    print_header "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "SON DURUM"; else echo "SNAPSHOT"; fi)"
+    echo -e "  CPU: ${COLORS[GREEN]}$DOC_CPU%${COLORS[RESET]}   RAM: ${COLORS[GREEN]}$DOC_MEM%${COLORS[RESET]}   Swap: ${COLORS[GREEN]}$DOC_SWP%${COLORS[RESET]}   Disk: ${COLORS[GREEN]}$DOC_DISK%${COLORS[RESET]}"
+    echo -e "  Yük: $DOC_LOAD   Güncelleme: ${COLORS[GREEN]}$DOC_UPD${COLORS[RESET]}   Hatalı servis: ${COLORS[GREEN]}$DOC_FAIL${COLORS[RESET]}   Süreç: ${COLORS[GREEN]}$DOC_PROC${COLORS[RESET]}"
+    if [[ "$DOC_IF" != "-" ]]; then
+        echo -e "  Ağ ($DOC_IF): ↑ $DOC_NETTX B/s  ↓ $DOC_NETRX B/s"
+    fi
+    echo
+}
+
+cmd_doctor_live() {
+    local key paused=0
+    DOC_INT=2
+    DOC_PREV_TOT=""; DOC_PREV_IDLE=0
+    DOC_NET_PREV_RX=(); DOC_NET_PREV_TX=(); DOC_NET_TS=0
+    DOC_LIVE_LABEL=$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "CANLI"; else echo "LIVE"; fi)
+    doctor_metrics
+    echo -ne "\033[?25l"
+    tput clear 2>/dev/null
+    trap '' INT
+    while :; do
+        doctor_metrics
+        doctor_draw
+        key=""
+        if (( paused )); then
+            read -r -s -n 1 key
+        else
+            read -r -s -n 1 -t "$DOC_INT" key || true
+        fi
+        case "$key" in
+            q|Q) break ;;
+            $'\x1b'|$'\x04') break ;;
+            r|R) continue ;;
+            s|S) doctor_snapshot ;;
+            p|P) paused=$((1-paused)) ;;
+            "+"|"=") (( DOC_INT > 1 )) && DOC_INT=$((DOC_INT-1)) ;;
+            "-"|"_") (( DOC_INT < 10 )) && DOC_INT=$((DOC_INT+1)) ;;
+            "?") if [[ "$SUCU_LANG" == "tr" ]]; then
+                     echo -e "  [q] çık  [r] yenile  [p] durdur/başlat  [+/-] yenileme hızı  [s] anlık özet"
+                 else
+                     echo -e "  [q] quit  [r] refresh  [p] pause/resume  [+/-] refresh speed  [s] snapshot"
+                 fi ;;
+            "") continue ;;
+        esac
+    done
+    echo -ne "\033[?25h"
+    trap - INT
+    doctor_snapshot
+    log_action "Live doctor dashboard used"
+}
+
 cmd_system_doctor() {
     show_banner
     print_header "${LANG_STRINGS[SYSTEM_DOCTOR]} ${ICONS[DOCTOR]}"
     
     local issues=0
+    
+    # Canlı panel yalnızca gerçek terminalde
+    if [[ -t 0 ]] && [[ -t 1 ]]; then
+        cmd_doctor_live
+        return 0
+    fi
     
     if [[ "$SUCU_LANG" == "tr" ]]; then
         print_info "Sistem sağlığı kontrol ediliyor..."
