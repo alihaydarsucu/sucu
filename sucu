@@ -1399,40 +1399,387 @@ tutorial_show() {
 }
 
 # Öğretici fonksiyonu
-cmd_tutorial() {
-    show_banner
-    print_header "${LANG_STRINGS[TUTORIAL]} ${ICONS[TUTORIAL]}"
-    
-    local choice=""
-    
+# -------- Öğretici: eğitim alanı (sandbox) ve deneme tahtası --------
+LAB_DIR="$HOME/.config/sucu/lab"
+TUT_PROGRESS="$HOME/.config/sucu/tutorial-progress"
+
+lab_setup() {
+    mkdir -p "$LAB_DIR"
+    [[ -f "$LAB_DIR/.sucu_cwd" ]] || printf '.' > "$LAB_DIR/.sucu_cwd"
+    chmod 700 "$LAB_DIR" 2>/dev/null || true
+}
+
+lab_cwd_rel() {
+    local w
+    w=$(cat "$LAB_DIR/.sucu_cwd" 2>/dev/null)
+    [[ -n "$w" ]] && { echo "$w"; return; }
+    echo "."
+}
+
+lab_sync_cwd() {
+    local w
+    w=$(pwd)
+    if [[ "$w" == "$LAB_DIR" ]]; then
+        printf '.' > "$LAB_DIR/.sucu_cwd"
+    elif [[ "$w" == "$LAB_DIR/"* ]]; then
+        printf '%s\n' "${w#"$LAB_DIR"/}" > "$LAB_DIR/.sucu_cwd"
+    else
+        cd "$LAB_DIR" 2>/dev/null || true
+        printf '.' > "$LAB_DIR/.sucu_cwd"
+        print_warning "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Dikkat: eğitim alanı dışına çıkıldı, dizin sıfırlandı"; else echo "Note: escaped the sandbox, reset to lab root"; fi)"
+    fi
+}
+
+lab_guard() {
+    local c="$1" first target
+    # Sistem kontrolü gerektiren komutlar kesinlikle engellenir
+    if grep -qE '(^|[ |;&])(sudo|su|shutdown|reboot|halt|poweroff|init|mount|umount|fdisk|parted|mkfs(\.[a-z]+)?|dd|useradd|userdel|usermod|groupadd|passwd|apt(-get)?|pacman|dnf|zypper|systemctl|dpkg|rpm|kill|pkill|killall)([ ;&|]|$)' <<< "$c"; then
+        print_warning "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Güvenlik kuralı: bu sistem komutu eğitim alanında çalıştırılamaz"; else echo "Safety rule: this system command is blocked in the sandbox"; fi)"
+        return 1
+    fi
+    # Çatal bomb ve benzeri zararlı desenler
+    if grep -qE ':\(\)|\{ *\||fork|while *:\+? *;' <<< "$c"; then
+        print_warning "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Güvenlik kuralı: bu komut deseni engellendi"; else echo "Safety rule: this command pattern is blocked"; fi)"
+        return 1
+    fi
+    first=${c%% *}
+    if [[ "$first" == rm ]]; then
+        target=$(echo "$c" | sed -E 's/^rm([ ]+-{1,2}[a-zA-Z]+)+[ ]+//; s/^rm[ ]+//')
+        if [[ "$target" == */* || "$target" == *..* || -z "$target" ]]; then
+            print_warning "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Güvenlik kuralı: rm yalnızca bu dizindeki basit adlara izinli"; else echo "Safety rule: rm only allowed for simple names inside the sandbox"; fi)"
+            return 1
+        fi
+    fi
+    return 0
+}
+
+lab_run() {
+    local cmdline="$1" rc rel disp t
+    rel=$(lab_cwd_rel)
+    if ! lab_guard "$cmdline"; then
+        return 1
+    fi
+    t="~"
+    if [[ "$rel" == "." ]]; then disp="$t"; else disp="$t/$rel"; fi
+    echo -e "  ${COLORS[MAGENTA]}sucu-lab:$disp${COLORS[RESET]} $ ${cmdline}"
+    cd "$LAB_DIR/$rel" 2>/dev/null || true
+    [[ "$(pwd)" == "$LAB_DIR"* ]] || { cd "$LAB_DIR" 2>/dev/null || true; }
+    eval "$cmdline" 2>&1
+    rc=$?
+    lab_sync_cwd
+    return $rc
+}
+
+tutorial_progress_done() {
+    [[ -f "$TUT_PROGRESS" ]] && grep -qx "$1" "$TUT_PROGRESS" 2>/dev/null
+}
+
+tutorial_progress_set() {
+    mkdir -p "$(dirname "$TUT_PROGRESS")"
+    tutorial_progress_done "$1" || echo "$1" >> "$TUT_PROGRESS"
+}
+
+# Komut|Açıklama|kontrol|arg  satırları
+tutorial_steps() {
+    local topic="$1"
+    STEPS=()
+    if [[ "$SUCU_LANG" == "tr" ]]; then
+        case "$topic" in
+            1) STEPS=(
+                "pwd|Bulunduğun dizini göster|chk_none|"
+                "ls|Bu dizindeki dosyaları listele|chk_none|"
+                "mkdir deneme|deneme adında bir dizin oluştur|chk_dir|deneme"
+                "cd deneme|Oluşturduğun dizine gir|chk_in|deneme"
+                "touch not.txt|İçinde not.txt dosyasını oluştur|chk_file|deneme/not.txt"
+                "ls|İçini listele ve not.txt'yi gör|chk_none|"
+                "cd ..|Bir üst dizine dön|chk_in|."
+            ) ;;
+            2) STEPS=(
+                "mkdir arsiv|arsiv adında dizin oluştur|chk_dir|arsiv"
+                "cd arsiv|arsiv'e gir|chk_in|arsiv"
+                "touch ilk.txt|ilk.txt dosyası oluştur|chk_file|arsiv/ilk.txt"
+                "cp ilk.txt kopya.txt|ilk.txt'yi kopyala: kopya.txt|chk_file|arsiv/kopya.txt"
+                "mv ilk.txt tasinan.txt|ilk.txt'yi taşı: tasinan.txt|chk_file|arsiv/tasinan.txt"
+                "ls -la|klasörü ayrıntılı listele|chk_none|"
+                "rm tasinan.txt|tasinan.txt'yi sil|chk_no_file|arsiv/tasinan.txt"
+                "cd ..|üst dizine dön|chk_in|."
+            ) ;;
+            3) STEPS=(
+                "echo \"merhaba\" > not.txt|not.txt içine merhaba yaz|chk_file|not.txt"
+                "cat not.txt|not.txt içeriğini göster|chk_none|"
+                "head -c 3 not.txt|ilk 3 karakteri göster|chk_none|"
+                "wc -l not.txt|satır sayısını say|chk_none|"
+                "echo \"ikinci satir\" >> not.txt|sona satır ekle|chk_none|"
+                "cat not.txt|güncel içeriği gör|chk_none|"
+            ) ;;
+            4) STEPS=(
+                "uname -a|çekirdek bilgisi göster|chk_none|"
+                "hostname|makine adını göster|chk_none|"
+                "date|tarih ve saati göster|chk_none|"
+                "uptime|açık kalma süresini göster|chk_none|"
+                "df -h /|disk kullanımını göster|chk_none|"
+                "free -h|bellek kullanımını göster|chk_none|"
+                "ps aux | head -5|ilk beş süreci göster|chk_none|"
+            ) ;;
+            5) STEPS=(
+                "hostname -I|ağ adreslerini göster|chk_none|"
+                "ip a|ağ arayüzlerini göster|chk_none|"
+                "ping -c 1 127.0.0.1|yerel ağ bağlantısını dene|chk_none|"
+                "cat /etc/hosts|host dosyasını gör|chk_none|"
+                "ss -tunlp 2>/dev/null | head -5|dinleyen portları göster|chk_none|"
+            ) ;;
+            6) STEPS=(
+                "touch gizli.txt|gizli.txt oluştur|chk_file|gizli.txt"
+                "chmod 600 gizli.txt|yalnızca sahibine izin ver|chk_none|"
+                "ls -l gizli.txt|izinleri gör|chk_none|"
+                "chmod +x gizli.txt|çalıştırma izni ekle|chk_none|"
+                "umask|varsayılan izin maskesini gör|chk_none|"
+                "rm gizli.txt|dosyayı sil|chk_no_file|gizli.txt"
+            ) ;;
+            7) STEPS=(
+                "echo \"Paket yöneticiniz: $PKG_MGR\"|kullanılan paket yöneticisini öğren|chk_none|"
+                "echo \"yönetici komutu: $PKG_MGR\"|sucu hangi yöneticiyi kullanır?|chk_none|"
+                "|Kurulum yönetici yetkisi ister; sucu bunu sudo ile yapar.|chk_none|"
+                "|Deneme tahtasında kurulum yapılamaz — menüden 'paket-yonetimi' kullanın.|chk_none|"
+                "|Konu tamamlandı, tebrikler!|chk_none|"
+            ) ;;
+        esac
+    else
+        case "$topic" in
+            1) STEPS=(
+                "pwd|Show your current directory|chk_none|"
+                "ls|List files in this directory|chk_none|"
+                "mkdir deneme|Create a directory named deneme|chk_dir|deneme"
+                "cd deneme|Enter the directory you created|chk_in|deneme"
+                "touch not.txt|Create not.txt inside it|chk_file|deneme/not.txt"
+                "ls|List the contents and see not.txt|chk_none|"
+                "cd ..|Go back one level|chk_in|."
+            ) ;;
+            2) STEPS=(
+                "mkdir arsiv|Create a directory named arsiv|chk_dir|arsiv"
+                "cd arsiv|Enter arsiv|chk_in|arsiv"
+                "touch ilk.txt|Create a file ilk.txt|chk_file|arsiv/ilk.txt"
+                "cp ilk.txt kopya.txt|Copy ilk.txt to kopya.txt|chk_file|arsiv/kopya.txt"
+                "mv ilk.txt tasinan.txt|Move ilk.txt to tasinan.txt|chk_file|arsiv/tasinan.txt"
+                "ls -la|List the directory in detail|chk_none|"
+                "rm tasinan.txt|Delete tasinan.txt|chk_no_file|arsiv/tasinan.txt"
+                "cd ..|Go back one level|chk_in|."
+            ) ;;
+            3) STEPS=(
+                "echo \"merhaba\" > not.txt|Write merhaba into not.txt|chk_file|not.txt"
+                "cat not.txt|Show the contents of not.txt|chk_none|"
+                "head -c 3 not.txt|Show the first 3 characters|chk_none|"
+                "wc -l not.txt|Count the lines|chk_none|"
+                "echo \"ikinci satir\" >> not.txt|Append a line|chk_none|"
+                "cat not.txt|See the updated contents|chk_none|"
+            ) ;;
+            4) STEPS=(
+                "uname -a|Show kernel information|chk_none|"
+                "hostname|Show the machine name|chk_none|"
+                "date|Show date and time|chk_none|"
+                "uptime|Show how long the system has been up|chk_none|"
+                "df -h /|Show disk usage|chk_none|"
+                "free -h|Show memory usage|chk_none|"
+                "ps aux | head -5|Show the first five processes|chk_none|"
+            ) ;;
+            5) STEPS=(
+                "hostname -I|Show network addresses|chk_none|"
+                "ip a|Show network interfaces|chk_none|"
+                "ping -c 1 127.0.0.1|Test local network connectivity|chk_none|"
+                "cat /etc/hosts|View the hosts file|chk_none|"
+                "ss -tunlp 2>/dev/null | head -5|Show listening ports|chk_none|"
+            ) ;;
+            6) STEPS=(
+                "touch gizli.txt|Create gizli.txt|chk_file|gizli.txt"
+                "chmod 600 gizli.txt|Allow access only to owner|chk_none|"
+                "ls -l gizli.txt|View the permissions|chk_none|"
+                "chmod +x gizli.txt|Add execute permission|chk_none|"
+                "umask|Show the default permission mask|chk_none|"
+                "rm gizli.txt|Delete the file|chk_no_file|gizli.txt"
+            ) ;;
+            7) STEPS=(
+                "echo \"Paket yöneticiniz: $PKG_MGR\"|Find out the package manager in use|chk_none|"
+                "echo \"yönetici komutu: $PKG_MGR\"|Which manager does sucu use?|chk_none|"
+                "|Installing requires admin rights; sucu does this with sudo.|chk_none|"
+                "|No installs in the sandbox — use the 'pkg' menu for that.|chk_none|"
+                "|Topic complete, congratulations!|chk_none|"
+            ) ;;
+        esac
+    fi
+}
+
+tutorial_check() {
+    local chk="$1" arg="$2"
+    case "$chk" in
+        chk_dir)     [[ -d "$LAB_DIR/$arg" ]] ;;
+        chk_file)    [[ -f "$LAB_DIR/$arg" ]] ;;
+        chk_no_dir)  [[ ! -d "$LAB_DIR/$arg" ]] ;;
+        chk_no_file) [[ ! -f "$LAB_DIR/$arg" ]] ;;
+        chk_in)      [[ "$(lab_cwd_rel)" == "${arg#./}" ]] ;;
+        *)           return 0 ;;
+    esac
+}
+
+# Adım adım ders (A) — yalnızca TTY
+tutorial_lesson() {
+    local topic="$1" real_cwd i cmd desc chk arg ans
+    real_cwd=$(pwd)
+    lab_setup
+    tutorial_steps "$topic"
+    local total=${#STEPS[@]}
+    i=0
+    if [[ "$SUCU_LANG" == "tr" ]]; then
+        print_header "KONU $topic — ADIM ADIM"
+        echo "Notları ders tamamlanınca kaydedilir. İpucu almak istersen yanlış deneyebilirsin."
+    else
+        print_header "TOPIC $topic — STEP BY STEP"
+        echo "Progress is saved when the topic is complete. Try and check yourself."
+    fi
+    while (( i < total )); do
+        IFS='|' read -r cmd desc chk arg <<< "${STEPS[$i]}"
+        echo
+        echo -e "${COLORS[CYAN]}Adım $((i+1))/$total:${COLORS[RESET]} $desc"
+        if [[ -z "$cmd" ]]; then
+            echo -e "  ${COLORS[GREEN]}[Enter]${COLORS[RESET]} devam  ${COLORS[GREEN]}[q]${COLORS[RESET]} çık  ${COLORS[GREEN]}[Esc]${COLORS[RESET]} menü"
+            read_key
+            case "$KEY" in
+                ENTER) i=$((i+1)); continue ;;
+                ESC|EOF) break ;;
+                Q) cd "$real_cwd" 2>/dev/null || true; return 0 ;;
+                *) continue ;;
+            esac
+        else
+            echo -e "  Beklenen komut: ${COLORS[YELLOW]}$cmd${COLORS[RESET]}"
+            echo -e "  ${COLORS[GREEN]}[Enter]${COLORS[RESET]} geç  ${COLORS[GREEN]}[q]${COLORS[RESET]} çık  ${COLORS[GREEN]}[Esc]${COLORS[RESET]} menü"
+            while :; do
+                read -r -p "sucu-lab> " ans
+                case "$ans" in
+                    "") echo; break ;;
+                    $'\x1b') echo; i=$total; break 2 ;;
+                    [qQ]) echo; cd "$real_cwd" 2>/dev/null || true; return 0 ;;
+                    *) lab_run "$ans"
+                       if tutorial_check "$chk" "$arg"; then
+                           echo -e "  ${COLORS[GREEN]}✓ Doğru!${COLORS[RESET]}"
+                           break
+                       else
+                           print_warning "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Beklenen sonuç oluşmadı. İpucu: $cmd"; else echo "Expected result not reached. Hint: $cmd"; fi)"
+                       fi
+                       ;;
+                esac
+            done
+            i=$((i+1))
+        fi
+    done
+    tutorial_progress_set "$topic"
+    cd "$real_cwd" 2>/dev/null || true
+    print_success "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Konu $topic tamamlandı! (daha fazlası için 0: deneme tahtası)"; else echo "Topic $topic complete! (for more, choose 0: playground)"; fi)"
+    echo
+}
+
+# Serbest deneme tahtası (B)
+tutorial_playground() {
+    local real_cwd rel cmdline t
+    real_cwd=$(pwd)
+    lab_setup
+    t="~"
+    if [[ "$SUCU_LANG" == "tr" ]]; then
+        echo -e "${COLORS[CYAN]}Deneme tahtası:${COLORS[RESET]} $LAB_DIR içinde güvenle deneme yap."
+        echo -e "  Engellenen: sistem/yönetici komutları, 'rm' işaretli yollar, çatal bomb desenleri."
+        echo -e "  ${COLORS[GREEN]}exit${COLORS[RESET]}  bitir   ${COLORS[GREEN]}reset${COLORS[RESET]}  alanı temizle   ${COLORS[GREEN]}yardim${COLORS[RESET]}  bilgi"
+    else
+        echo -e "${COLORS[CYAN]}Playground:${COLORS[RESET]} experiment freely inside $LAB_DIR."
+        echo -e "  Blocked: system/admin commands, 'rm' with paths, fork-bomb patterns."
+        echo -e "  ${COLORS[GREEN]}exit${COLORS[RESET]}  quit   ${COLORS[GREEN]}reset${COLORS[RESET]}  clear the sandbox   ${COLORS[GREEN]}help${COLORS[RESET]}  info"
+    fi
+    while :; do
+        rel=$(lab_cwd_rel)
+        if [[ "$rel" == "." ]]; then rel="$t"; else rel="$t/$rel"; fi
+        read -r -p "sucu-lab:$rel$ " cmdline
+        case "$cmdline" in
+            "" ) continue ;;
+            exit|q|quit ) break ;;
+            $'\x1b') break ;;
+            reset )
+                cd "$LAB_DIR" 2>/dev/null || true
+                find "$LAB_DIR" -mindepth 1 ! -name .sucu_cwd -exec rm -rf -- {} + 2>/dev/null
+                printf '.' > "$LAB_DIR/.sucu_cwd"
+                ;;
+            yardim|help )
+                if [[ "$SUCU_LANG" == "tr" ]]; then
+                    echo "  komutlar: exit · reset · yardim — diğer her şey bash ile çalışır"
+                else
+                    echo "  commands: exit · reset · help — everything else runs through bash"
+                fi
+                ;;
+            * ) lab_run "$cmdline" ;;
+        esac
+    done
+    cd "$real_cwd" 2>/dev/null || true
+}
+
+tutorial_menu() {
+    local i ttl tsub okflag
     if [[ "$SUCU_LANG" == "tr" ]]; then
         echo -e "${COLORS[CYAN]}Linux öğretici konuları:${COLORS[RESET]}"
-        echo -e "1) ${COLORS[GREEN]}Temel komutlar${COLORS[RESET]} (ls, cd, mkdir, vs.)"
-        echo -e "2) ${COLORS[GREEN]}Dosya yönetimi${COLORS[RESET]} (cp, mv, rm, find)"
-        echo -e "3) ${COLORS[GREEN]}Metin editörleri${COLORS[RESET]} (nano, vim)"
-        echo -e "4) ${COLORS[GREEN]}Sistem bilgileri${COLORS[RESET]} (ps, top, df, free)"
-        echo -e "5) ${COLORS[GREEN]}Ağ komutları${COLORS[RESET]} (ping, wget, curl)"
-        echo -e "6) ${COLORS[GREEN]}İzinler${COLORS[RESET]} (chmod, chown)"
-        echo -e "7) ${COLORS[GREEN]}Paket yönetimi${COLORS[RESET]} (${PKG_MGR^^})"
     else
         echo -e "${COLORS[CYAN]}Linux tutorial topics:${COLORS[RESET]}"
-        echo -e "1) ${COLORS[GREEN]}Basic commands${COLORS[RESET]} (ls, cd, mkdir, etc.)"
-        echo -e "2) ${COLORS[GREEN]}File management${COLORS[RESET]} (cp, mv, rm, find)"
-        echo -e "3) ${COLORS[GREEN]}Text editors${COLORS[RESET]} (nano, vim)"
-        echo -e "4) ${COLORS[GREEN]}System information${COLORS[RESET]} (ps, top, df, free)"
-        echo -e "5) ${COLORS[GREEN]}Network commands${COLORS[RESET]} (ping, wget, curl)"
-        echo -e "6) ${COLORS[GREEN]}Permissions${COLORS[RESET]} (chmod, chown)"
-        echo -e "7) ${COLORS[GREEN]}Package management${COLORS[RESET]} (${PKG_MGR^^})"
     fi
+    local names_tr=( "Temel komutlar" "Dosya yönetimi" "Metin araçları" "Sistem bilgileri" "Ağ komutları" "İzinler" "Paket yönetimi" )
+    local names_en=( "Basic commands" "File management" "Text tools" "System information" "Network commands" "Permissions" "Package management" )
+    local subs_tr=( "(ls, cd, mkdir)" "(cp, mv, rm)" "(cat, head, wc)" "(ps, df, free, uptime)" "(ip, ping, ss)" "(chmod)" "(${PKG_MGR^^})" )
+    local subs_en=( "(ls, cd, mkdir)" "(cp, mv, rm)" "(cat, head, wc)" "(ps, df, free, uptime)" "(ip, ping, ss)" "(chmod)" "(${PKG_MGR^^})" )
+    for i in $(seq 0 6); do
+        if [[ "$SUCU_LANG" == "tr" ]]; then
+            ttl="${names_tr[$i]}"; tsub="${subs_tr[$i]}"
+        else
+            ttl="${names_en[$i]}"; tsub="${subs_en[$i]}"
+        fi
+        okflag=""
+        tutorial_progress_done "$((i+1))" && okflag=" ${COLORS[GREEN]}${ICONS[CHECK]}${COLORS[RESET]}"
+        echo -e "$((i+1))) ${COLORS[GREEN]}${ttl}${COLORS[RESET]} ${tsub}${okflag}"
+    done
+    echo -e "0) ${COLORS[GREEN]}$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Deneme tahtası"; else echo "Playground"; fi)${COLORS[RESET]} $(if [[ "$SUCU_LANG" == "tr" ]]; then echo "(serbest deneme)"; else echo "(free practice)"; fi)"
+}
+
+# Öğretici ana fonksiyonu
+cmd_tutorial() {
+    show_banner
+    local choice=""
+    
+    # İnteraktif (TTY): tek tuşla konu seçimi
+    if [[ -t 0 ]] && [[ -t 1 ]]; then
+        print_header "${LANG_STRINGS[TUTORIAL]} ${ICONS[TUTORIAL]}"
+        while :; do
+            tutorial_menu
+            echo
+            echo -e "${COLORS[GREEN]}[1-7]${COLORS[RESET]} konu  ${COLORS[GREEN]}[0|d]${COLORS[RESET]} deneme tahtası  ${COLORS[GREEN]}[?]${COLORS[RESET]} kısayollar  ${COLORS[GREEN]}[q]${COLORS[RESET]} çık"
+            read_key
+            case "$KEY" in
+                ENTER|ESC|EOF) break ;;
+                Q) exit 0 ;;
+                HELP) print_shortcuts ;;
+                OTHER)
+                    case "$KEY_CHAR" in
+                        [1-7]) tutorial_lesson "$KEY_CHAR" ;;
+                        0|[dD]) tutorial_playground ;;
+                    esac
+                    ;;
+            esac
+        done
+        log_action "Tutorial browsed interactively"
+        return 0
+    fi
+    
+    # Harness: satırla girilen konu (statik içerik)
+    tutorial_menu
     echo
+    read -r -p "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Öğrenmek istediğiniz konu (1-7, 0: deneme tahtası): "; else echo "Topic to learn (1-7, 0: playground): "; fi)" choice
     
-    read -r -p "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Öğrenmek istediğiniz konu (1-7): "; else echo "Topic to learn (1-7): "; fi)" choice
-    
-    if [[ "$choice" =~ ^[1-7]$ ]]; then
-        tutorial_show "$choice"
-    else
-        print_error "${LANG_STRINGS[INVALID_CHOICE]}"
-    fi
+    case "$choice" in
+        [1-7]) tutorial_show "$choice" ;;
+        0|[dD]) tutorial_playground ;;
+        *) print_error "${LANG_STRINGS[INVALID_CHOICE]}" ;;
+    esac
     
     log_action "Tutorial used: topic $choice"
 }
@@ -1665,6 +2012,7 @@ read_key() {
     KEY=""
     local ch nxt
     IFS= read -r -s -n 1 ch
+    KEY_CHAR="$ch"
     case "$ch" in
         ""|$'\n'|$'\r') KEY=ENTER ;;
         $'\x1b')
