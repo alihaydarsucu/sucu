@@ -281,6 +281,9 @@ strict_name() {
 read_safe() {
     local var="$1" prompt="$2" mode="${3:-loose}" readval
     read -r -p "$prompt" readval
+    if [[ "$readval" == $'\x1b' ]]; then
+        return 1
+    fi
     if ! sanitize_input "$readval"; then
         return 1
     fi
@@ -681,6 +684,7 @@ cmd_system_monitor() {
         echo -e "4) ${COLORS[GREEN]}CPU usage (btop)${COLORS[RESET]}"
     fi
     echo
+    menu_footer "1-4"
     
     read -r -p "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Seçiminiz (1-4): "; else echo "Your choice (1-4): "; fi)" choice
     
@@ -757,10 +761,14 @@ cmd_system_update() {
         print_info "Checking for system updates..."
     fi
     
-    if pkg_update; then
-        print_success "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Sistem başarıyla güncellendi"; else echo "System updated successfully"; fi)"
+    if confirm_action "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Güncellemeyi uygula? (e/H):"; else echo "Apply updates? (y/N):"; fi)"; then
+        if pkg_update; then
+            print_success "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Sistem başarıyla güncellendi"; else echo "System updated successfully"; fi)"
+        else
+            print_error "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Güncelleme sırasında hata oluştu"; else echo "Error during update"; fi)"
+        fi
     else
-        print_error "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Güncelleme sırasında hata oluştu"; else echo "Error during update"; fi)"
+        print_info "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Güncelleme iptal edildi"; else echo "Update cancelled"; fi)"
     fi
     
     log_action "System update performed"
@@ -803,6 +811,7 @@ cmd_system_clean() {
         echo -e "3) ${COLORS[GREEN]}Clean all${COLORS[RESET]}"
     fi
     echo
+    menu_footer "1-3"
     
     read -r -p "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Seçiminiz (1-3): "; else echo "Your choice (1-3): "; fi)" choice
     
@@ -813,14 +822,22 @@ cmd_system_clean() {
             fi
             ;;
         2)
-            if pkg_remove_orphans; then
-                print_success "${LANG_STRINGS[REMOVE_UNUSED]}"
+            if confirm_action "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Kullanılmayan paketleri kaldır? (e/H):"; else echo "Remove unused packages? (y/N):"; fi)"; then
+                if pkg_remove_orphans; then
+                    print_success "${LANG_STRINGS[REMOVE_UNUSED]}"
+                fi
+            else
+                print_info "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Temizlik iptal edildi"; else echo "Cleanup cancelled"; fi)"
             fi
             ;;
         3)
-            pkg_clean_cache
-            pkg_remove_orphans
-            print_success "${LANG_STRINGS[ALL_CLEANED]}"
+            if confirm_action "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Tümünü temizle? (e/H):"; else echo "Clean all? (y/N):"; fi)"; then
+                pkg_clean_cache
+                pkg_remove_orphans
+                print_success "${LANG_STRINGS[ALL_CLEANED]}"
+            else
+                print_info "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Temizlik iptal edildi"; else echo "Cleanup cancelled"; fi)"
+            fi
             ;;
         *) print_error "${LANG_STRINGS[INVALID_CHOICE]}" ;;
     esac
@@ -849,6 +866,7 @@ cmd_user_management() {
         echo -e "4) ${COLORS[GREEN]}Manage groups${COLORS[RESET]}"
     fi
     echo
+    menu_footer "1-4"
     
     read -r -p "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Seçiminiz (1-4): "; else echo "Your choice (1-4): "; fi)" choice
     
@@ -921,6 +939,7 @@ cmd_service_management() {
         echo -e "5) ${COLORS[GREEN]}List all services${COLORS[RESET]}"
     fi
     echo
+    menu_footer "1-5"
     
     read -r -p "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Seçiminiz (1-5): "; else echo "Your choice (1-5): "; fi)" choice
     
@@ -1107,6 +1126,7 @@ cmd_package_management() {
         echo -e "6) ${COLORS[GREEN]}Search AUR packages${COLORS[RESET]}"
     fi
     echo
+    menu_footer "1-6"
     
     read -r -p "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Seçiminiz (1-6): "; else echo "Your choice (1-6): "; fi)" choice
     
@@ -1525,8 +1545,12 @@ cmd_restore() {
         return 1
     fi
     print_warning "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Bu işlem yedek listesindeki paketleri kuracak (sudo gerekli)."; else echo "This will install packages from the backup list (sudo required)."; fi)"
-    if [[ "$SUCU_LANG" == "tr" ]]; then read -r -p "Devam edilsin mi? (e/H): " confirm; else read -r -p "Continue? (y/N): " confirm; fi
-    [[ "$confirm" =~ ^(e|E|y|Y)$ ]] || { if [[ "$SUCU_LANG" == "tr" ]]; then echo "İptal edildi."; else echo "Aborted."; fi; return 0; }
+    if confirm_action "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Devam edilsin mi? (e/H):"; else echo "Continue? (y/N):"; fi)"; then
+        true
+    else
+        if [[ "$SUCU_LANG" == "tr" ]]; then echo "İptal edildi."; else echo "Aborted."; fi
+        return 0
+    fi
     
     local pkgs=()
     while IFS= read -r p; do [[ -n "$p" ]] && pkgs+=("$p"); done < "$target/package-list.txt"
