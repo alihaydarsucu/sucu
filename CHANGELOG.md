@@ -5,6 +5,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased] - 2026-09-12
 
+### Added
+- `sistem-bilgisi` no longer depends on neofetch/fastfetch; it now shows a
+  local, fully localized table (hostname, kernel, CPU model, architecture,
+  logged-in user) followed by system status, resource usage, temperature and
+  internet connectivity.
+- `disk-bilgisi` previews package-cache size before cleaning and shows a
+  localized usage summary (total, root, fullest partition) with color-coded
+  percentages.
+- `güvenlik-kontrol` prints a short localized "what will be checked" summary
+  (pending updates, open ports, SSH root login, firewall) before the full scan.
+- `güncelleme-kontrol` shows the count of pending package updates (localized)
+  before the update check completes.
+- `sistem-temizle` estimates and confirms the amount of package-cache space
+  that would be reclaimed before clearing.
+
 ### Fixed
 - Tutorial lessons no longer print the expected command up front; it is shown
   only as a hint on blank input or after a wrong attempt.
