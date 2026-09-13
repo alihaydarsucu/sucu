@@ -770,11 +770,30 @@ cmd_network_info() {
     show_banner
     print_header "${LANG_STRINGS[NETWORK_INFO]} ${ICONS[NETWORK]}"
     
-    if [[ "$SUCU_LANG" == "tr" ]]; then
-        echo -e "${COLORS[BOLD]}${ICONS[NETWORK]} Ağ Bağlantıları:${COLORS[RESET]}"
-    else
-        echo -e "${COLORS[BOLD]}${ICONS[NETWORK]} Network Connections:${COLORS[RESET]}"
+    local def_if gw ipv4 ipv6 dns
+    gw=$(ip route show default 2>/dev/null | awk '{print $3; exit}')
+    def_if=$(ip route show default 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="dev") print $(i+1); exit}')
+    if [[ -n "$def_if" ]]; then
+        ipv4=$(ip -4 addr show dev "$def_if" scope global 2>/dev/null | awk '$1=="inet"{print $2; exit}' | cut -d/ -f1)
+        ipv6=$(ip -6 addr show dev "$def_if" scope global 2>/dev/null | awk '$1=="inet6"{print $2; exit}' | cut -d/ -f1)
     fi
+    dns=$(awk '/^nameserver/{printf "%s ", $2} END{print ""}' /etc/resolv.conf 2>/dev/null)
+    
+    echo -e "${COLORS[BOLD]}${ICONS[NETWORK]} $(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Özet:"; else echo "Summary:"; fi)${COLORS[RESET]}"
+    if [[ -n "$def_if" ]]; then
+        echo -e "  ${COLORS[GREEN]}$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Bağlı Arabirim:"; else echo "Active Interface:"; fi)${COLORS[RESET]} $def_if"
+    else
+        echo -e "  ${COLORS[YELLOW]}$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Şu an etkin bir internet bağlantısı görünmüyor."; else echo "No active internet connection detected."; fi)${COLORS[RESET]}"
+    fi
+    echo -e "  ${COLORS[GREEN]}IPv4:${COLORS[RESET]}  ${ipv4:--}"
+    echo -e "  ${COLORS[GREEN]}IPv6:${COLORS[RESET]}  ${ipv6:--}"
+    echo -e "  ${COLORS[GREEN]}$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Ağ Geçidi:"; else echo "Gateway:"; fi)${COLORS[RESET]}  ${gw:--}"
+    dns="${dns% }"
+    if [[ -n "$dns" ]]; then
+        echo -e "  ${COLORS[GREEN]}$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "DNS Sunucuları:"; else echo "DNS Servers:"; fi)${COLORS[RESET]}  $dns"
+    fi
+    
+    echo -e "\n${COLORS[BOLD]}${ICONS[NETWORK]} $(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Ağ Bağlantıları (ayrıntılı):"; else echo "Network Connections (detailed):"; fi)${COLORS[RESET]}"
     ip -c addr show
     
     echo -e "\n${COLORS[BOLD]}${ICONS[NETWORK]} $(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Ağ Trafiği:"; else echo "Network Traffic:"; fi)${COLORS[RESET]}"
@@ -2374,10 +2393,15 @@ print_shortcuts() {
 cmd_gate() {
     GATE=MENU
     [[ -t 0 ]] && [[ -t 1 ]] || return 0
+    echo -e "${COLORS[DIM]}────────────────────────────────────────────────────────${COLORS[RESET]}"
     if [[ "$SUCU_LANG" == "tr" ]]; then
-        echo -e "${COLORS[GREEN]}[Enter]${COLORS[RESET]} ana menü  ${COLORS[GREEN]}[q]${COLORS[RESET]} çıkış  ${COLORS[GREEN]}[?]${COLORS[RESET]} kısayollar"
+        echo -e "  ${COLORS[GREEN]}Enter${COLORS[RESET]}  Ana menüye dönmek için"
+        echo -e "  ${COLORS[GREEN]}q${COLORS[RESET]}      SUCU'dan çık (çıktı ekranda kalır)"
+        echo -e "  ${COLORS[GREEN]}?${COLORS[RESET]}      Klavye kısayollarını göster"
     else
-        echo -e "${COLORS[GREEN]}[Enter]${COLORS[RESET]} main menu  ${COLORS[GREEN]}[q]${COLORS[RESET]} quit  ${COLORS[GREEN]}[?]${COLORS[RESET]} shortcuts"
+        echo -e "  ${COLORS[GREEN]}Enter${COLORS[RESET]}  Return to the main menu"
+        echo -e "  ${COLORS[GREEN]}q${COLORS[RESET]}      Quit (output stays on screen)"
+        echo -e "  ${COLORS[GREEN]}?${COLORS[RESET]}      Show keyboard shortcuts"
     fi
     while :; do
         read_key
