@@ -311,6 +311,42 @@ pkg_update() {
     esac
 }
 
+# Bekleyen güncellemeleri listeler (uygulamadan önce önizleme); PKG_UPDATES'e doldurur
+pkg_updates_list() {
+    PKG_UPDATES=()
+    local line seen=0
+    case "$PKG_MGR" in
+        pacman)
+            while IFS= read -r line; do
+                [[ -n "$line" ]] && PKG_UPDATES+=("$line")
+            done < <(pacman -Qu 2>/dev/null)
+            ;;
+        apt)
+            while IFS= read -r line; do
+                [[ -n "$line" && "$line" != "Listing"* ]] && PKG_UPDATES+=("$line")
+            done < <(apt list --upgradable 2>/dev/null)
+            ;;
+        dnf)
+            while IFS= read -r line; do
+                case "$line" in
+                    ""|"Last metadata"*|*"packages to upgrade."*) continue ;;
+                esac
+                if [[ "$line" =~ ^[^[:space:]]+\.[^[:space:]]+[[:space:]]+[^[:space:]]+[[:space:]]+[^[:space:]]+$ ]]; then
+                    PKG_UPDATES+=("$line")
+                fi
+            done < <(dnf check-update 2>/dev/null)
+            ;;
+        zypper)
+            while IFS= read -r line; do
+                if [[ "$line" == *"---"* ]]; then seen=1; continue; fi
+                if (( seen )) && [[ -n "$line" ]] && [[ "$line" != *": "* ]]; then
+                    PKG_UPDATES+=("$line")
+                fi
+            done < <(zypper list-updates 2>/dev/null)
+            ;;
+    esac
+}
+
 pkg_search() {
     case "$PKG_MGR" in
         pacman) pacman -Ss -- "$1" ;;
@@ -756,12 +792,41 @@ cmd_system_update() {
     print_header "${LANG_STRINGS[SYSTEM_UPDATE]} ${ICONS[UPDATE]}"
     
     if [[ "$SUCU_LANG" == "tr" ]]; then
-        print_info "Sistem güncellemeleri kontrol ediliyor..."
+        print_info "Bekleyen güncellemeler taranıyor..."
     else
-        print_info "Checking for system updates..."
+        print_info "Scanning for pending updates..."
     fi
     
-    if confirm_action "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Güncellemeyi uygula? (e/H):"; else echo "Apply updates? (y/N):"; fi)"; then
+    pkg_updates_list
+    local total=${#PKG_UPDATES[@]}
+    
+    if (( total == 0 )); then
+        print_success "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Sistem güncel — bekleyen güncelleme yok"; else echo "System is up to date — no pending updates"; fi)"
+        log_action "System update checked: up to date"
+        return 0
+    fi
+    
+    if [[ "$SUCU_LANG" == "tr" ]]; then
+        echo -e "${COLORS[CYAN]}Uygulanacak güncellemeler (${total}):${COLORS[RESET]}"
+    else
+        echo -e "${COLORS[CYAN]}Updates to be applied (${total}):${COLORS[RESET]}"
+    fi
+    local shown=0 line
+    for line in "${PKG_UPDATES[@]}"; do
+        (( shown >= 20 )) && break
+        echo -e "  ${COLORS[GREEN]}•${COLORS[RESET]} $line"
+        ((shown++))
+    done
+    if (( total > shown )); then
+        if [[ "$SUCU_LANG" == "tr" ]]; then
+            echo -e "  ${COLORS[DIM]}…ve $((total - shown)) paket daha${COLORS[RESET]}"
+        else
+            echo -e "  ${COLORS[DIM]}…and $((total - shown)) more packages${COLORS[RESET]}"
+        fi
+    fi
+    echo
+    
+    if confirm_action "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Bu güncellemeleri uygula? (e/H):"; else echo "Apply these updates? (y/N):"; fi)"; then
         if pkg_update; then
             print_success "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Sistem başarıyla güncellendi"; else echo "System updated successfully"; fi)"
         else
