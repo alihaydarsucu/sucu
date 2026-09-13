@@ -470,6 +470,23 @@ pkg_info() {
     esac
 }
 
+# Paket önbelleği boyutu (MB) — temizlik onayından önce "geri kazanılacak alan"
+pkg_cache_size() {
+    local cache_dir=""
+    case "$PKG_MGR" in
+        pacman) cache_dir=/var/cache/pacman/pkg ;;
+        apt)    cache_dir=/var/cache/apt/archives ;;
+        dnf)    cache_dir=/var/cache/dnf ;;
+        zypper) cache_dir=/var/cache/zypp/packages ;;
+        *)      echo 0; return ;;
+    esac
+    if [[ -d "$cache_dir" ]]; then
+        du -sm "$cache_dir" 2>/dev/null | awk '{print $1}'
+    else
+        echo 0
+    fi
+}
+
 pkg_clean_cache() {
     case "$PKG_MGR" in
         pacman) run_privileged pacman -Sc ;;
@@ -642,17 +659,19 @@ cmd_system_info() {
     echo -e "${COLORS[BOLD]}${ICONS[GEAR]} Distro: ${COLORS[YELLOW]}${DISTRO_NAME}${COLORS[RESET]}"
     [[ -n "$PKG_MGR" && "$PKG_MGR" != "unknown" ]] && echo -e "${COLORS[BOLD]}${ICONS[PACKAGE]} $(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Paket Yöneticisi:"; else echo "Package Manager:"; fi) ${COLORS[YELLOW]}${PKG_MGR}${COLORS[RESET]}"
     
-    # Temel sistem bilgileri
-    echo -e "${COLORS[BOLD]}${ICONS[GEAR]} $(if [[ "$SUCU_LANG" == "tr" ]]; then echo "İşletim Sistemi:"; else echo "Operating System:"; fi)${COLORS[RESET]}"
-    if command -v neofetch >/dev/null 2>&1; then
-        if [[ -t 1 ]]; then
-            neofetch --disable packages
-        else
-            neofetch --stdout --disable packages
-        fi
-    else
-        hostnamectl
-    fi
+    # Bağımsız, yerelleştirilmiş bilgi tablosu (neofetch/fastfetch gerektirmez)
+    local kern host cpu_model total_ram
+    kern=$(uname -r)
+    host=$(hostname)
+    cpu_model=$(awk -F': ' '/model name/ {print $2; exit}' /proc/cpuinfo 2>/dev/null | sed 's/^ *//')
+    total_ram=$(free -h | awk '/Mem:/ {print $2}')
+    
+    echo -e "  ${COLORS[GREEN]}$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Ana Bilgisayar:"; else echo "Hostname:"; fi)${COLORS[RESET]}    $host"
+    echo -e "  ${COLORS[GREEN]}$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Çekirdek:"; else echo "Kernel:"; fi)${COLORS[RESET]}         ${kern}"
+    echo -e "  ${COLORS[GREEN]}$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "İşlemci:"; else echo "CPU:"; fi)${COLORS[RESET]}           ${cpu_model:-N/A}"
+    echo -e "  ${COLORS[GREEN]}$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Bellek:"; else echo "Memory:"; fi)${COLORS[RESET]}         ${total_ram:-N/A}"
+    echo -e "  ${COLORS[GREEN]}$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Mimari:"; else echo "Architecture:"; fi)${COLORS[RESET]}    $(uname -m)"
+    echo -e "  ${COLORS[GREEN]}$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Kullanıcı:"; else echo "User:"; fi)${COLORS[RESET]}           $(whoami)"
     
     echo -e "\n${COLORS[BOLD]}${ICONS[FIRE]} $(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Sistem Durumu:"; else echo "System Status:"; fi)${COLORS[RESET]}"
     if [[ "$SUCU_LANG" == "tr" ]]; then
@@ -2113,6 +2132,26 @@ cmd_security_check() {
         print_info "Starting security check..."
     fi
     
+    # Özet: ne kontrol edilecek (TR/EN)
+    local pend_upd ssh_root_open fw_label
+    pend_upd=$(pkg_updates_count)
+    ssh_root_open=""
+    if [[ -f /etc/ssh/sshd_config ]]; then
+        if grep -h '^\s*PermitRootLogin\s' /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf 2>/dev/null | grep -q '\byes\b'; then
+            ssh_root_open="1"
+        fi
+    fi
+    if svc_is_active ufw 2>/dev/null || svc_is_active firewalld 2>/dev/null         || svc_is_active nftables 2>/dev/null || command -v iptables >/dev/null 2>&1; then
+        fw_label="on"
+    else
+        fw_label="off"
+    fi
+    
+    echo
+    echo -e "  ${COLORS[BOLD]}${ICONS[SECURITY]} $(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Ne kontrol edilecek:"; else echo "What will be checked:"; fi)${COLORS[RESET]}"
+    echo -e "    ${COLORS[GREEN]}•${COLORS[RESET]} $(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Bekleyen güncelleme:"; else echo "Pending updates:"; fi)   ${COLORS[YELLOW]}${pend_upd}${COLORS[RESET]}"
+    echo -e "    ${COLORS[GREEN]}•${COLORS[RESET]} $(if [[ "$SUCU_LANG" == "tr" ]]; then echo "SSH root girişi:"; else echo "SSH root login:"; fi)  $([[ -n "$ssh_root_open" ]] && echo "${COLORS[RED]}$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "AÇIK"; else echo "ENABLED"; fi)${COLORS[RESET]}" || echo "${COLORS[GREEN]}$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Kapalı"; else echo "Disabled"; fi)${COLORS[RESET]}")"
+    echo -e "    ${COLORS[GREEN]}•${COLORS[RESET]} $(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Firewall:"; else echo "Firewall:"; fi)        $([[ "$fw_label" == "on" ]] && echo "${COLORS[GREEN]}$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Aktif"; else echo "Active"; fi)${COLORS[RESET]}" || echo "${COLORS[RED]}$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "KAPALI"; else echo "OFF"; fi)${COLORS[RESET]}")"
     echo
     
     # SSH yapılandırma kontrolü (Include dizinleriyle birlikte)
@@ -2257,6 +2296,18 @@ check_update() {
 
 # Güncelleme kontrolünü zorla çalıştır
 cmd_update_check() {
+    local pending=0
+    pending=$(pkg_updates_count)
+    if (( pending > 0 )); then
+        if [[ "$SUCU_LANG" == "tr" ]]; then
+            echo -e "  ${COLORS[YELLOW]}${ICONS[UPDATE]} ${pending} paket için güncelleme bekliyor${COLORS[RESET]}"
+        else
+            echo -e "  ${COLORS[YELLOW]}${ICONS[UPDATE]} ${pending} pending package updates${COLORS[RESET]}"
+        fi
+    else
+        print_success "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Bekleyen güncelleme yok"; else echo "No pending updates"; fi)"
+    fi
+    
     rm -f "$SUCU_CONFIG_DIR/update_check"
     check_update
     print_success "$(if [[ "$SUCU_LANG" == "tr" ]]; then echo "Güncelleme kontrolü tamamlandı."; else echo "Update check complete."; fi)"
