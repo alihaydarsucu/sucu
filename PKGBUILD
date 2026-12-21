@@ -5,7 +5,7 @@ pkgrel=1
 pkgdesc="A command-line assistant for Linux beginners (Arch, Debian/Ubuntu, Fedora, openSUSE)"
 arch=('any')
 url="https://github.com/alihaydarsucu/sucu"
-license=('MIT')
+license=('LicenseRef-MITNC-1.0')
 depends=(
   'bash' 'sudo' 'util-linux' 'procps-ng' 'systemd' 'iproute2'
   'iputils' 'shadow' 'pacman' 'coreutils' 'gawk' 'sed' 'grep'

@@ -100,7 +100,7 @@ Type `sucu` for main menu, or type `sucu [command]` just like the example in the
 
 ## 🛡️ License
 
-MIT License — feel free to use, modify, and contribute.
+[MITNC-1.0](LICENSE): MIT-style terms for everyone except Anthropic, PBC and its affiliates. This is a source-available license, not an OSI-approved open source license.
 
 ## 🤝 Contributing
 
